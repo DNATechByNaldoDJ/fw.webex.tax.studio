@@ -1,0 +1,41 @@
+# TOTVS Protheus / AdvPL / TLPP
+*.rpo
+*.ppo
+*.log
+*.tmp
+*.bak
+*.old
+*.chk
+*.lck
+*.trc
+appserver.ini
+smartclient.ini
+*.dbf
+*.cdx
+*.dtc
+*.idx
+
+# Ambientes e credenciais locais
+.env
+.env.local
+*.key
+*.pem
+*.pfx
+
+# IDEs e Editores
+.vscode/*
+!.vscode/extensions.json
+.idea/
+*.suo
+*.user
+
+# Sistema Operacional
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Builds / Artefatos temporários
+dist/
+build/
+out/
+node_modules/
