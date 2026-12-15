@@ -1,0 +1,163 @@
+#include "fw.webex.th"
+#include "fw.webex.tax.studio.th"
+
+namespace FWWebEx.TaxStudio
+
+/*
+    WebExTaxStudioDispatcher
+    Roteador de mensagens JSON recebidas via FWWebEx.TWebChannel.
+    Garante envelope padrao { requestId, action, ok, data, error } e isolamento de erros.
+*/
+class WebExTaxStudioDispatcher
+
+    public method New() as object
+    public method HandleMessage(cRawPayload as character) as character
+    public method Dispatch(jRequest as json) as json
+
+    private method BuildError(cReqId as character, cAction as character, cCode as character, cMessage as character) as json
+    private method BuildSuccess(cReqId as character, cAction as character, jData as json) as json
+    private method SafeStr(xVal as variant) as character
+    private method LogError(cOrigin as character, oError as object) as logical
+
+endclass
+
+method New() as object class WebExTaxStudioDispatcher
+return self
+
+method HandleMessage(cRawPayload as character) as character class WebExTaxStudioDispatcher
+
+    local cAction  as character
+    local cParseEr as character
+    local cReqId   as character
+    local cRespStr as character
+    local jRequest as json
+    local jResp    as json
+    local oError   as object
+
+    cAction  := ""
+    cReqId   := ""
+    cRespStr := ""
+    jRequest := JsonObject():New()
+
+    try
+        cParseEr := jRequest:FromJson(self:SafeStr(cRawPayload))
+        if (!Empty(cParseEr))
+            jResp := self:BuildError("", "", "INVALID_JSON", "Payload JSON invalido: " + cParseEr)
+        else
+            cReqId  := self:SafeStr(jRequest["requestId"])
+            cAction := Lower(AllTrim(self:SafeStr(jRequest["action"])))
+            jResp   := self:Dispatch(jRequest)
+        endif
+    catch oError
+        self:LogError(ProcName(0), oError)
+        jResp := self:BuildError(cReqId, cAction, "INTERNAL_ERROR", self:SafeStr(oError:Description))
+        if (ValType(oError) == "O")
+            FreeObj(@oError)
+        endif
+    endtry
+
+    cRespStr := jResp:ToJson()
+
+    FreeObj(@jRequest)
+    FreeObj(@jResp)
+
+return cRespStr
+
+method Dispatch(jRequest as json) as json class WebExTaxStudioDispatcher
+
+    local cAction as character
+    local cReqId  as character
+    local jData   as json
+    local jResp   as json
+    local oHealth as object
+
+    cReqId  := self:SafeStr(jRequest["requestId"])
+    cAction := Lower(AllTrim(self:SafeStr(jRequest["action"])))
+
+    do case
+        case cAction == FWWEBEX_TAX_STUDIO_ACT_HEALTH
+            oHealth := WebExTaxStudioHealth():New()
+            jData   := oHealth:Check()
+            jResp   := self:BuildSuccess(cReqId, cAction, jData)
+            FreeObj(@oHealth)
+
+        case cAction == FWWEBEX_TAX_STUDIO_ACT_SIMULATE
+            jResp := self:BuildError(cReqId, cAction, "NOT_IMPLEMENTED", "Acao simulate prevista para a Fase 1 (WebExTaxDryRunEngine).")
+
+        case cAction == FWWEBEX_TAX_STUDIO_ACT_EXPLAIN
+            jResp := self:BuildError(cReqId, cAction, "NOT_IMPLEMENTED", "Acao explain prevista para a Fase 2 (WebExTaxMatchAuditor).")
+
+        case cAction == FWWEBEX_TAX_STUDIO_ACT_COMPARE
+            jResp := self:BuildError(cReqId, cAction, "NOT_IMPLEMENTED", "Acao compare prevista para a Fase 4 (WebExTaxComparator).")
+
+        otherwise
+            jResp := self:BuildError(cReqId, cAction, "UNKNOWN_ACTION", "Acao nao reconhecida: " + cAction)
+    endcase
+
+return jResp
+
+method BuildSuccess(cReqId as character, cAction as character, jData as json) as json class WebExTaxStudioDispatcher
+
+    local jResp as json
+
+    jResp := JsonObject():New()
+    jResp["requestId"] := cReqId
+    jResp["action"]    := cAction
+    jResp["ok"]        := .T.
+    jResp["data"]      := jData
+    jResp["error"]     := NIL
+
+return jResp
+
+method BuildError(cReqId as character, cAction as character, cCode as character, cMessage as character) as json class WebExTaxStudioDispatcher
+
+    local jErr  as json
+    local jResp as json
+
+    jErr := JsonObject():New()
+    jErr["code"]    := cCode
+    jErr["message"] := cMessage
+
+    jResp := JsonObject():New()
+    jResp["requestId"] := cReqId
+    jResp["action"]    := cAction
+    jResp["ok"]        := .F.
+    jResp["data"]      := NIL
+    jResp["error"]     := jErr
+
+return jResp
+
+method SafeStr(xVal as variant) as character class WebExTaxStudioDispatcher
+
+    local cRet as character
+
+    if (ValType(xVal) == "C")
+        cRet := xVal
+    elseif (xVal == NIL)
+        cRet := ""
+    else
+        cRet := cValToChar(xVal)
+    endif
+
+return cRet
+
+method LogError(cOrigin as character, oError as object) as logical class WebExTaxStudioDispatcher
+
+    local cDesc  as character
+    local cEnv   as character
+    local cStack as character
+
+    if (ValType(oError) == "O")
+        cDesc  := self:SafeStr(oError:Description)
+        cStack := self:SafeStr(oError:ErrorStack)
+        cEnv   := self:SafeStr(oError:ErrorEnv)
+        ConOut("[WebExTaxStudio][" + cOrigin + "] Error: " + cDesc)
+        if (!Empty(cStack))
+            ConOut("[WebExTaxStudio][" + cOrigin + "] Stack: " + cStack)
+        endif
+        if (!Empty(cEnv))
+            ConOut("[WebExTaxStudio][" + cOrigin + "] Env: " + cEnv)
+        endif
+    endif
+
+return .T.

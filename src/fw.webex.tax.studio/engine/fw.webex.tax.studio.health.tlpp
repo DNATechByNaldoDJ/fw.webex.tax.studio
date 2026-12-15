@@ -1,0 +1,155 @@
+#include "fw.webex.th"
+#include "fw.webex.tax.studio.th"
+
+namespace FWWebEx.TaxStudio
+
+/*
+    WebExTaxStudioHealth
+    Diagnostico Read-Only do ambiente Protheus, tabelas fiscais e motor MATXFIS.
+*/
+class WebExTaxStudioHealth
+
+    public method New() as object
+    public method Check() as json
+
+    private method CheckTables() as array
+    private method CheckFunctions() as array
+
+endclass
+
+method New() as object class WebExTaxStudioHealth
+return self
+
+method Check() as json class WebExTaxStudioHealth
+
+    local aFunctions as array
+    local aTables    as array
+    local cBuild     as character
+    local cEmp       as character
+    local cFil       as character
+    local cRpoRel    as character
+    local dData      as date
+    local jEnv       as json
+    local jResp      as json
+    local lAllFuncOk as logical
+    local lAllTabOk  as logical
+    local nI         as numeric
+
+    aFunctions := self:CheckFunctions()
+    aTables    := self:CheckTables()
+    cBuild     := AllTrim(cValToChar(GetBuild()))
+    cEmp       := iif(Type("cEmpAnt") == "C", AllTrim(cEmpAnt), "")
+    cFil       := iif(Type("cFilAnt") == "C", AllTrim(cFilAnt), "")
+    cRpoRel    := AllTrim(cValToChar(GetRpoRelease()))
+    dData      := iif(Type("dDataBase") == "D", dDataBase, Date())
+    lAllFuncOk := .T.
+    lAllTabOk  := .T.
+
+    for nI := 1 to Len(aTables)
+        if (!aTables[nI]["exists"])
+            lAllTabOk := .F.
+        endif
+    next nI
+
+    for nI := 1 to Len(aFunctions)
+        if (!aFunctions[nI]["available"])
+            lAllFuncOk := .F.
+        endif
+    next nI
+
+    jEnv := JsonObject():New()
+    jEnv["company"]    := cEmp
+    jEnv["branch"]     := cFil
+    jEnv["dataBase"]   := DToS(dData)
+    jEnv["build"]      := cBuild
+    jEnv["rpoRelease"] := cRpoRel
+
+    jResp := JsonObject():New()
+    jResp["appId"]           := FWWEBEX_TAX_STUDIO_APP_ID
+    jResp["version"]         := FWWEBEX_TAX_STUDIO_VERSION
+    jResp["minFWWebEx"]      := FWWEBEX_TAX_STUDIO_MIN_FWWEBEX
+    jResp["status"]          := iif(lAllTabOk .and. lAllFuncOk, "ready", "degraded")
+    jResp["readOnlyMode"]    := .T.
+    jResp["environment"]     := jEnv
+    jResp["fiscalTables"]    := aTables
+    jResp["fiscalFunctions"] := aFunctions
+
+return jResp
+
+method CheckTables() as array class WebExTaxStudioHealth
+
+    local aCatalog as array
+    local aResult  as array
+    local cAlias   as character
+    local cDesc    as character
+    local jItem    as json
+    local lExists  as logical
+    local nI       as numeric
+
+    aResult  := {}
+    aCatalog := { ;
+        {"SB1", "Produtos"}, ;
+        {"SA1", "Clientes"}, ;
+        {"SA2", "Fornecedores"}, ;
+        {"SF4", "TES (Legado)"}, ;
+        {"F2B", "Regras de Tributos (FISA170)"}, ;
+        {"F20", "Perfis Origem/Destino"}, ;
+        {"F21", "Perfis de Participantes"}, ;
+        {"F22", "Perfis de Produtos"}, ;
+        {"F23", "Perfis de Operacao"}, ;
+        {"F27", "Regras de Base de Calculo"}, ;
+        {"F28", "Regras de Aliquota"}, ;
+        {"CIN", "Formulas do Configurador"}, ;
+        {"F2D", "Tributos Calculados (Item)"}, ;
+        {"CJ3", "Detalhamento de Tributos"} ;
+    }
+
+    for nI := 1 to Len(aCatalog)
+        cAlias  := aCatalog[nI][1]
+        cDesc   := aCatalog[nI][2]
+        lExists := FWAliasInDic(cAlias)
+
+        jItem := JsonObject():New()
+        jItem["alias"]       := cAlias
+        jItem["description"] := cDesc
+        jItem["exists"]      := lExists
+
+        aAdd(aResult, jItem)
+    next nI
+
+    FWFreeArray(@aCatalog)
+
+return aResult
+
+method CheckFunctions() as array class WebExTaxStudioHealth
+
+    local aNames  as array
+    local aResult as array
+    local cFunc   as character
+    local jItem   as json
+    local lAvail  as logical
+    local nI      as numeric
+
+    aResult := {}
+    aNames  := { ;
+        "MaFisIni", ;
+        "MaFisAdd", ;
+        "MaFisAlt", ;
+        "MaFisRet", ;
+        "MaFisEnd" ;
+    }
+
+    for nI := 1 to Len(aNames)
+        cFunc  := aNames[nI]
+        lAvail := FindFunction(cFunc)
+
+        jItem := JsonObject():New()
+        jItem["name"]      := cFunc
+        jItem["available"] := lAvail
+
+        aAdd(aResult, jItem)
+    next nI
+
+    FWFreeArray(@aNames)
+
+return aResult

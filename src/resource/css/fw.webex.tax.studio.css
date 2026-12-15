@@ -1,0 +1,104 @@
+/* WebExTaxStudio - Multi-theme CSS (Dark, Light, SUNSET) */
+:root {
+    --taxstudio-accent: var(--totvs-red, var(--bs-primary, #0d6efd));
+    --taxstudio-text: var(--totvs-text, var(--bs-body-color, inherit));
+    --taxstudio-muted: color-mix(in srgb, var(--taxstudio-text) 68%, transparent);
+    --taxstudio-surface: var(--bs-body-bg, transparent);
+    --taxstudio-border: color-mix(in srgb, var(--taxstudio-text) 16%, transparent);
+    --taxstudio-ok: var(--bs-success, #198754);
+    --taxstudio-warn: var(--bs-warning, #ffc107);
+    --taxstudio-err: var(--bs-danger, #dc3545);
+}
+
+.taxstudio-shell {
+    color: var(--taxstudio-text);
+}
+
+.taxstudio-title,
+.taxstudio-card .card-header,
+.taxstudio-tabs .nav-link {
+    color: var(--taxstudio-text);
+}
+
+.taxstudio-subtitle {
+    color: var(--taxstudio-muted);
+}
+
+.taxstudio-header {
+    border-bottom: 1px solid var(--taxstudio-border);
+    padding-bottom: 0.5rem;
+}
+
+.taxstudio-card {
+    background-color: var(--taxstudio-surface);
+    border: 1px solid var(--taxstudio-border);
+    color: var(--taxstudio-text);
+}
+
+.taxstudio-card .card-header {
+    background-color: color-mix(in srgb, var(--taxstudio-accent) 10%, transparent);
+    border-bottom: 1px solid var(--taxstudio-border);
+    font-weight: 600;
+}
+
+.taxstudio-tabs .nav-link.active {
+    border-color: var(--taxstudio-border) var(--taxstudio-border) var(--taxstudio-surface);
+    color: var(--taxstudio-accent);
+    font-weight: 600;
+}
+
+.taxstudio-btn-accent {
+    background-color: var(--taxstudio-accent);
+    border-color: var(--taxstudio-accent);
+    color: #fff;
+}
+
+.taxstudio-btn-accent:hover {
+    background-color: color-mix(in srgb, var(--taxstudio-accent) 85%, #000);
+    color: #fff;
+}
+
+.taxstudio-badge {
+    background-color: color-mix(in srgb, var(--taxstudio-accent) 18%, transparent);
+    color: var(--taxstudio-text);
+    border: 1px solid var(--taxstudio-border);
+}
+
+.taxstudio-badge[data-state="ready"] {
+    background-color: color-mix(in srgb, var(--taxstudio-ok) 20%, transparent);
+    border-color: var(--taxstudio-ok);
+}
+
+.taxstudio-badge[data-state="degraded"],
+.taxstudio-badge[data-state="error"] {
+    background-color: color-mix(in srgb, var(--taxstudio-err) 20%, transparent);
+    border-color: var(--taxstudio-err);
+}
+
+.taxstudio-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+
+.taxstudio-list li {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 0.25rem 0;
+    border-bottom: 1px dashed var(--taxstudio-border);
+}
+
+.taxstudio-list li:last-child {
+    border-bottom: none;
+}
+
+.taxstudio-pill-ok {
+    color: var(--taxstudio-ok);
+    font-weight: 600;
+}
+
+.taxstudio-pill-miss {
+    color: var(--taxstudio-err);
+    font-weight: 600;
+}

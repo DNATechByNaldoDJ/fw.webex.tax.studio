@@ -1,0 +1,188 @@
+#include "fw.webex.th"
+#include "fw.webex.tax.studio.th"
+
+using namespace FWWebEx
+using namespace FWWebEx.TaxStudio
+
+/*
+    u_WebExTaxStudio
+    Ponto de entrada standalone do WebExTaxStudio sobre o FWWebEx.
+    Consome WebExAppRunner + WebExCustomDispatcher sem referencia a FWExampleTools.
+*/
+user function WebExTaxStudio() as logical
+
+    local lOk  as logical
+    local oApp as object
+
+    lOk  := .F.
+    oApp := WebExTaxStudioApp():New()
+
+    lOk := oApp:Run()
+
+    FreeObj(@oApp)
+
+return lOk
+
+/*
+    WebExTaxStudioApp
+    Orquestrador de pagina inicial (Fase 0) e integracao com WebExAppRunner.
+*/
+class WebExTaxStudioApp
+
+    private data oDispatcher as object
+
+    public method New() as object
+    public method Run() as logical
+    public method BuildPage() as object
+    public method OnChannelMessage(oChannel as object, cType as character, cContent as character) as logical
+
+    private method BuildShellHTML() as character
+    private method LoadResourceText(cResName as character) as character
+
+endclass
+
+method New() as object class WebExTaxStudioApp
+    self:oDispatcher := WebExTaxStudioDispatcher():New()
+return self
+
+method Run() as logical class WebExTaxStudioApp
+
+    local bRoute   as codeblock
+    local lOk      as logical
+    local oError   as object
+    local oPage    as object
+    local oRunner  as object
+
+    lOk := .F.
+
+    try
+        oPage   := self:BuildPage()
+        oRunner := WebExAppRunner():New()
+
+        // Contrato de integracao com WebExAppRunner / WebExCustomDispatcher (fw.webex)
+        // Ajuste os nomes dos metodos abaixo se a assinatura local do seu RPO diferir:
+        bRoute := {|oChan, cType, cContent| self:OnChannelMessage(oChan, cType, cContent) }
+        oRunner:RegisterRoute(FWWEBEX_TAX_STUDIO_EVT_REQUEST, bRoute)
+        lOk := oRunner:ShowPage(oPage, FWWEBEX_TAX_STUDIO_APP_TITLE)
+    catch oError
+        ConOut("[WebExTaxStudio][Run] Error: " + cValToChar(oError:Description))
+        if (!Empty(oError:ErrorStack))
+            ConOut("[WebExTaxStudio][Run] Stack: " + cValToChar(oError:ErrorStack))
+        endif
+        if (ValType(oError) == "O")
+            FreeObj(@oError)
+        endif
+    endtry
+
+    if (ValType(oRunner) == "O")
+        FreeObj(@oRunner)
+    endif
+    if (ValType(oPage) == "O")
+        FreeObj(@oPage)
+    endif
+    if (ValType(self:oDispatcher) == "O")
+        FreeObj(@self:oDispatcher)
+    endif
+
+return lOk
+
+method OnChannelMessage(oChannel as object, cType as character, cContent as character) as logical class WebExTaxStudioApp
+
+    local cResp as character
+    local lDone as logical
+
+    lDone := .F.
+
+    if (cType == FWWEBEX_TAX_STUDIO_EVT_REQUEST)
+        cResp := self:oDispatcher:HandleMessage(cContent)
+        if (ValType(oChannel) == "O")
+            oChannel:AdvPLToJS(FWWEBEX_TAX_STUDIO_EVT_RESPONSE, cResp)
+            lDone := .T.
+        endif
+    endif
+
+return lDone
+
+method BuildPage() as object class WebExTaxStudioApp
+
+    local cCss   as character
+    local cHtml  as character
+    local cJs    as character
+    local oPage  as object
+
+    oPage := WebExPage():New(FWWEBEX_TAX_STUDIO_APP_TITLE)
+    cCss  := self:LoadResourceText("fw.webex.tax.studio.css")
+    cJs   := self:LoadResourceText("fw.webex.tax.studio.js")
+    cHtml := self:BuildShellHTML()
+
+    if (!Empty(cCss))
+        oPage:AddStyle(cCss)
+    endif
+
+    oPage:AddContent(cHtml)
+
+    if (!Empty(cJs))
+        oPage:AddScript(cJs)
+    endif
+
+return oPage
+
+method LoadResourceText(cResName as character) as character class WebExTaxStudioApp
+
+    local cText as character
+
+    cText := GetApoRes(cResName)
+    if (ValType(cText) != "C")
+        cText := ""
+    endif
+
+return cText
+
+method BuildShellHTML() as character class WebExTaxStudioApp
+
+    local cHtml as character
+
+    cHtml := ""
+    cHtml += '<div id="taxstudio-root" class="container-fluid px-2 py-2 taxstudio-shell" '
+    cHtml += 'data-evt-request="' + FWWEBEX_TAX_STUDIO_EVT_REQUEST + '" '
+    cHtml += 'data-evt-response="' + FWWEBEX_TAX_STUDIO_EVT_RESPONSE + '" '
+    cHtml += 'data-app-version="' + FWWEBEX_TAX_STUDIO_VERSION + '">'
+    cHtml += '  <header class="taxstudio-header d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">'
+    cHtml += '    <div>'
+    cHtml += '      <h1 class="taxstudio-title h5 mb-0">WebExTaxStudio</h1>'
+    cHtml += '      <small class="taxstudio-subtitle">Emulador e Raio-X Tribut&aacute;rio &middot; Read-Only Dry-Run</small>'
+    cHtml += '    </div>'
+    cHtml += '    <div class="d-flex align-items-center gap-2">'
+    cHtml += '      <span id="taxstudio-badge-status" class="badge taxstudio-badge">Verificando ambiente...</span>'
+    cHtml += '      <button id="taxstudio-btn-refresh" type="button" class="btn btn-sm taxstudio-btn-accent">Revalidar Ambiente</button>'
+    cHtml += '    </div>'
+    cHtml += '  </header>'
+    cHtml += '  <ul class="nav nav-tabs taxstudio-tabs mb-2" role="tablist">'
+    cHtml += '    <li class="nav-item"><button class="nav-link active" data-tab="health" type="button">Diagn&oacute;stico (Fase 0)</button></li>'
+    cHtml += '    <li class="nav-item"><button class="nav-link disabled" data-tab="playground" type="button">Playground Dry-Run (Fase 1)</button></li>'
+    cHtml += '    <li class="nav-item"><button class="nav-link disabled" data-tab="xray" type="button">Raio-X F2B (Fase 2)</button></li>'
+    cHtml += '    <li class="nav-item"><button class="nav-link disabled" data-tab="compare" type="button">Comparador Diff (Fase 4)</button></li>'
+    cHtml += '  </ul>'
+    cHtml += '  <main id="taxstudio-health-panel" class="row g-2">'
+    cHtml += '    <div class="col-12 col-lg-4">'
+    cHtml += '      <section class="card taxstudio-card h-100">'
+    cHtml += '        <div class="card-header">Ambiente Protheus</div>'
+    cHtml += '        <div id="taxstudio-env-body" class="card-body small">Aguardando resposta via TWebChannel...</div>'
+    cHtml += '      </section>'
+    cHtml += '    </div>'
+    cHtml += '    <div class="col-12 col-lg-4">'
+    cHtml += '      <section class="card taxstudio-card h-100">'
+    cHtml += '        <div class="card-header">Motor Fiscal (MATXFIS)</div>'
+    cHtml += '        <div id="taxstudio-func-body" class="card-body small">Aguardando...</div>'
+    cHtml += '      </section>'
+    cHtml += '    </div>'
+    cHtml += '    <div class="col-12 col-lg-4">'
+    cHtml += '      <section class="card taxstudio-card h-100">'
+    cHtml += '        <div class="card-header">Dicion&aacute;rio Fiscal (F2B / CIN / SF4)</div>'
+    cHtml += '        <div id="taxstudio-tables-body" class="card-body small">Aguardando...</div>'
+    cHtml += '      </section>'
+    cHtml += '    </div>'
+    cHtml += '  </main>'
+    cHtml += '</div>'
+
+return cHtml
