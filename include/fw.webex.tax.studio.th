@@ -1,6 +1,7 @@
 /*
     fw.webex.tax.studio.th
     Header principal do WebExTaxStudio (fw.webex.tax.studio)
+    Arquitetura MVC leve (model / view / controller / engine / core)
     Dependencia externa: FWWebEx (fw.webex.th)
 */
 
@@ -9,17 +10,18 @@
 
 #define FWWEBEX_TAX_STUDIO_APP_ID        "fw.webex.tax.studio"
 #define FWWEBEX_TAX_STUDIO_APP_TITLE     "WebExTaxStudio - Emulador e Raio-X Tributario"
-#define FWWEBEX_TAX_STUDIO_VERSION       "0.1.0-alpha.0"
+#define FWWEBEX_TAX_STUDIO_VERSION       "0.1.0-alpha.16"
 #define FWWEBEX_TAX_STUDIO_MIN_FWWEBEX   "21.3.1"
 
-// Canal de eventos TWebChannel (sincronizado com Dispatcher e JS)
-#define FWWEBEX_TAX_STUDIO_EVT_REQUEST   "tax.studio:request"
-#define FWWEBEX_TAX_STUDIO_EVT_RESPONSE  "tax.studio:response"
+// Canal de eventos TWebChannel (maiusculo: contrato do WebExCustomDispatcher)
+#define FWWEBEX_TAX_STUDIO_EVT_REQUEST   "TAX.STUDIO:REQUEST"
+#define FWWEBEX_TAX_STUDIO_EVT_RESPONSE  "TAX.STUDIO:RESPONSE"
 
 // Acoes suportadas pelo WebExTaxStudioDispatcher
 #define FWWEBEX_TAX_STUDIO_ACT_HEALTH    "health"
 #define FWWEBEX_TAX_STUDIO_ACT_SIMULATE  "simulate"
 #define FWWEBEX_TAX_STUDIO_ACT_EXPLAIN   "explain"
 #define FWWEBEX_TAX_STUDIO_ACT_COMPARE   "compare"
+#define FWWEBEX_TAX_STUDIO_ACT_SEED      "seed"
 
 #endif

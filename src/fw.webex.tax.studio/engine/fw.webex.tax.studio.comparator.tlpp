@@ -1,0 +1,179 @@
+#include "fw.webex.th"
+#include "fw.webex.tax.studio.th"
+
+namespace FWWebEx.TaxStudio
+
+class WebExTaxComparator
+
+    public method New() as object
+    public method Compare(jScenarioA as json, jScenarioB as json) as json
+
+    private method BuildTaxKey(jRow as json) as character
+    private method SafeStr(xVal as variant) as character
+    private method SafeNum(xVal as variant) as numeric
+
+endclass
+
+method New() class WebExTaxComparator
+return(self)
+
+method Compare(jScenarioA, jScenarioB) class WebExTaxComparator
+
+    local aKeys      as array
+    local aRows      as array
+    local aTaxesA    as array
+    local aTaxesB    as array
+    local cKey       as character
+    local cStatus    as character
+    local jDiffSum   as json
+    local jMapA      as json
+    local jMapB      as json
+    local jResp      as json
+    local jRow       as json
+    local jRowA      as json
+    local jRowB      as json
+    local jSumA      as json
+    local jSumB      as json
+    local nAdded     as numeric
+    local nBaseA     as numeric
+    local nBaseB     as numeric
+    local nChanged   as numeric
+    local nDelta     as numeric
+    local nI         as numeric
+    local nRateA     as numeric
+    local nRateB     as numeric
+    local nRemoved   as numeric
+    local nUnchanged as numeric
+    local nValA      as numeric
+    local nValB      as numeric
+
+    paramtype 1 var jScenarioA as json optional
+    paramtype 2 var jScenarioB as json optional
+
+    jSumA   := iif(ValType(jScenarioA) == "J" .and. jScenarioA:HasProperty("summary"), jScenarioA["summary"], JsonObject():New())
+    jSumB   := iif(ValType(jScenarioB) == "J" .and. jScenarioB:HasProperty("summary"), jScenarioB["summary"], JsonObject():New())
+    aTaxesA := iif(ValType(jScenarioA) == "J" .and. jScenarioA:HasProperty("taxes") .and. ValType(jScenarioA["taxes"]) == "A", jScenarioA["taxes"], {})
+    aTaxesB := iif(ValType(jScenarioB) == "J" .and. jScenarioB:HasProperty("taxes") .and. ValType(jScenarioB["taxes"]) == "A", jScenarioB["taxes"], {})
+
+    jMapA := JsonObject():New()
+    jMapB := JsonObject():New()
+    aKeys := Array(0)
+    aRows := Array(0)
+
+    for nI := 1 to Len(aTaxesA)
+        cKey := self:BuildTaxKey(aTaxesA[nI])
+        if (!jMapA:HasProperty(cKey))
+            jMapA[cKey] := aTaxesA[nI]
+            aAdd(aKeys, cKey)
+        endif
+    next nI
+
+    for nI := 1 to Len(aTaxesB)
+        cKey := self:BuildTaxKey(aTaxesB[nI])
+        if (!jMapB:HasProperty(cKey))
+            jMapB[cKey] := aTaxesB[nI]
+            if (!jMapA:HasProperty(cKey))
+                aAdd(aKeys, cKey)
+            endif
+        endif
+    next nI
+
+    nAdded     := 0
+    nRemoved   := 0
+    nChanged   := 0
+    nUnchanged := 0
+
+    for nI := 1 to Len(aKeys)
+        cKey  := aKeys[nI]
+        jRowA := iif(jMapA:HasProperty(cKey), jMapA[cKey], NIL)
+        jRowB := iif(jMapB:HasProperty(cKey), jMapB[cKey], NIL)
+
+        nBaseA := iif(ValType(jRowA) == "J", self:SafeNum(jRowA["base"]), 0)
+        nRateA := iif(ValType(jRowA) == "J", self:SafeNum(jRowA["rate"]), 0)
+        nValA  := iif(ValType(jRowA) == "J", self:SafeNum(jRowA["value"]), 0)
+
+        nBaseB := iif(ValType(jRowB) == "J", self:SafeNum(jRowB["base"]), 0)
+        nRateB := iif(ValType(jRowB) == "J", self:SafeNum(jRowB["rate"]), 0)
+        nValB  := iif(ValType(jRowB) == "J", self:SafeNum(jRowB["value"]), 0)
+
+        nDelta := Round(nValB - nValA, 2)
+
+        if (ValType(jRowA) != "J")
+            cStatus := "ADDED"
+            nAdded += 1
+        elseif (ValType(jRowB) != "J")
+            cStatus := "REMOVED"
+            nRemoved += 1
+        elseif (nBaseA != nBaseB .or. nRateA != nRateB .or. nValA != nValB)
+            cStatus := "CHANGED"
+            nChanged += 1
+        else
+            cStatus := "UNCHANGED"
+            nUnchanged += 1
+        endif
+
+        jRow := JsonObject():New()
+        jRow["status"]      := cStatus
+        jRow["origin"]      := self:SafeStr(iif(ValType(jRowB) == "J", jRowB["origin"], jRowA["origin"]))
+        jRow["item"]        := self:SafeStr(iif(ValType(jRowB) == "J", jRowB["item"], jRowA["item"]))
+        jRow["productCode"] := self:SafeStr(iif(ValType(jRowB) == "J", jRowB["productCode"], jRowA["productCode"]))
+        jRow["code"]        := self:SafeStr(iif(ValType(jRowB) == "J", jRowB["code"], jRowA["code"]))
+        jRow["description"] := self:SafeStr(iif(ValType(jRowB) == "J", jRowB["description"], jRowA["description"]))
+        jRow["baseA"]       := nBaseA
+        jRow["rateA"]       := nRateA
+        jRow["valueA"]      := nValA
+        jRow["baseB"]       := nBaseB
+        jRow["rateB"]       := nRateB
+        jRow["valueB"]      := nValB
+        jRow["deltaValue"]  := nDelta
+        aAdd(aRows, jRow)
+    next nI
+
+    jDiffSum := JsonObject():New()
+    jDiffSum["deltaMerchandise"]   := Round(self:SafeNum(jSumB["merchandiseTotal"]) - self:SafeNum(jSumA["merchandiseTotal"]), 2)
+    jDiffSum["deltaLegacy"]        := Round(self:SafeNum(jSumB["legacyTaxTotal"]) - self:SafeNum(jSumA["legacyTaxTotal"]), 2)
+    jDiffSum["deltaConfigurator"]  := Round(self:SafeNum(jSumB["configuratorTaxTotal"]) - self:SafeNum(jSumA["configuratorTaxTotal"]), 2)
+    jDiffSum["deltaTotalTaxes"]    := Round(self:SafeNum(jSumB["totalTaxes"]) - self:SafeNum(jSumA["totalTaxes"]), 2)
+    jDiffSum["deltaEffectiveRate"] := Round(self:SafeNum(jSumB["effectiveRate"]) - self:SafeNum(jSumA["effectiveRate"]), 2)
+    jDiffSum["added"]              := nAdded
+    jDiffSum["removed"]            := nRemoved
+    jDiffSum["changed"]            := nChanged
+    jDiffSum["unchanged"]          := nUnchanged
+
+    jResp := JsonObject():New()
+    jResp["summary"] := jDiffSum
+    jResp["rows"]    := aRows
+
+    FreeObj(@jMapA)
+    FreeObj(@jMapB)
+    FWFreeArray(@aKeys)
+
+return(jResp)
+
+method BuildTaxKey(jRow) class WebExTaxComparator
+    local cItem as character
+    local cOrig as character
+    local cCode as character
+
+    paramtype 1 var jRow as json
+
+    cOrig := Upper(AllTrim(self:SafeStr(jRow["origin"])))
+    cItem := Upper(AllTrim(self:SafeStr(jRow["item"])))
+    cCode := Upper(AllTrim(self:SafeStr(jRow["code"])))
+return(cOrig + "|" + cItem + "|" + cCode)
+
+method SafeStr(xVal) class WebExTaxComparator
+    if (ValType(xVal) == "C")
+        return(xVal)
+    elseif (xVal == NIL)
+        return("")
+    endif
+return(cValToChar(xVal))
+
+method SafeNum(xVal) class WebExTaxComparator
+    if (ValType(xVal) == "N")
+        return(xVal)
+    elseif (ValType(xVal) == "C")
+        return(Val(StrTran(AllTrim(xVal), ",", ".")))
+    endif
+return(0)

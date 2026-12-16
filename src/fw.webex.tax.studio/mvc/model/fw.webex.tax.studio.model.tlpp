@@ -1,0 +1,579 @@
+#include "fw.webex.th"
+#include "fw.webex.tax.studio.th"
+
+namespace FWWebEx.TaxStudio
+
+/*
+    WebExTaxStudioModel (Camada Model - MVC)
+    Mantem estado em memoria da simulacao (itens, snapshots de cenarios para
+    comparacao futura), regras de negocio (UseSupplier) e validacoes Read-Only
+    nos cadastros SA1/SA2/SB1/SF4, delegando o calculo ao WebExTaxDryRunEngine.
+*/
+class WebExTaxStudioModel
+
+    private data aItemsBuf  as array
+    private data aSnapshots as array
+    private data jLastSim   as json
+
+    public method New() as object
+    public method GetItems() as array
+    public method GetInitialHeaderValues() as json
+    public method GetLastSimulation() as json
+    public method GetSnapshots() as array
+    public method UseSupplier(cOpType as character, cDocType as character) as logical
+    public method ValidateParticipant(cCode as character, cOpType as character, cDocType as character) as json
+    public method EditItemCell(cItem as character, cField as character, xVal as variant) as json
+    public method AddItem() as json
+    public method RemoveItem(cItem as character) as json
+    public method ApplyRuleScenario(cRuleCode as character, cProdMode as character, cCustomProd as character, cOpType as character, cDocType as character) as json
+    public method ApplyBatchProducts(cProdList as character, cTES as character, cCFOP as character, nQty as numeric, nPrice as numeric) as json
+    public method RunSimulation(jHeaderVals as json) as json
+    public method Clean() as variant
+
+    private method FindItemRow(cItem as character) as numeric
+    private method NextItemCode() as character
+    private method ParseNum(xVal as variant, nDefault as numeric) as numeric
+
+endclass
+
+method New() class WebExTaxStudioModel
+    // Layout do item: { Item, Produto, Descricao, TES, CFOP, Qtd, PrcVen, Total, Frete, Seguro, Desconto }
+    ::aItemsBuf  := { {"01", "", "", "", "", 1, 1000.00, 1000.00, 0.00, 0.00, 0.00} }
+    ::aSnapshots := Array(0)
+    ::jLastSim   := NIL
+return(self)
+
+method GetItems() class WebExTaxStudioModel
+return(::aItemsBuf)
+
+method GetLastSimulation() class WebExTaxStudioModel
+return(::jLastSim)
+
+method GetSnapshots() class WebExTaxStudioModel
+return(::aSnapshots)
+
+method GetInitialHeaderValues() class WebExTaxStudioModel
+    local cFil  as character
+    local dRef  as date
+    local jInit as json
+
+    cFil := iif(Type("cFilAnt") == "C", AllTrim(cFilAnt), "")
+    dRef := iif(Type("dDataBase") == "D", dDataBase, Date())
+
+    jInit := JSONObject():New()
+    jInit["T_FILIAL"]  := cFil
+    jInit["T_OPTYPE"]  := "S"
+    jInit["T_TIPONF"]  := "N"
+    jInit["T_DATA"]    := DToS(dRef)
+    jInit["T_UFOVER"]  := ""
+    jInit["T_NCMOVER"] := ""
+    jInit["T_PART"]    := ""
+    jInit["T_LOJA"]    := "01"
+    jInit["T_TIPOCLI"] := "R"
+    jInit["T_PARTNOM"] := ""
+return(jInit)
+
+method UseSupplier(cOpType, cDocType) class WebExTaxStudioModel
+    local lInv as logical
+
+    paramtype 1 var cOpType  as character optional default "S"
+    paramtype 2 var cDocType as character optional default "N"
+
+    lInv := (Upper(AllTrim(cDocType)) $ "D|B")
+    if (Upper(AllTrim(cOpType)) == "E")
+        return(!lInv)
+    endif
+return(lInv)
+
+method ParseNum(xVal, nDefault) class WebExTaxStudioModel
+    local cTxt as character
+    local nRet as numeric
+
+    paramtype 2 var nDefault as numeric optional default 0
+
+    if (ValType(xVal) == "N")
+        nRet := xVal
+    elseif (ValType(xVal) == "C")
+        cTxt := AllTrim(xVal)
+        if ("," $ cTxt)
+            cTxt := StrTran(cTxt, ".", "")
+            cTxt := StrTran(cTxt, ",", ".")
+        endif
+        nRet := Val(cTxt)
+    else
+        nRet := nDefault
+    endif
+return(nRet)
+
+method FindItemRow(cItem) class WebExTaxStudioModel
+    local cKey as character
+    local nI   as numeric
+
+    paramtype 1 var cItem as character
+
+    cKey := AllTrim(cItem)
+    for nI := 1 to Len(::aItemsBuf)
+        if (AllTrim(::aItemsBuf[nI][1]) == cKey)
+            return(nI)
+        endif
+    next nI
+return(0)
+
+method NextItemCode() class WebExTaxStudioModel
+    local nI   as numeric
+    local nMax as numeric
+
+    nMax := 0
+    for nI := 1 to Len(::aItemsBuf)
+        nMax := Max(nMax, Val(::aItemsBuf[nI][1]))
+    next nI
+return(StrZero(nMax + 1, 2))
+
+method ValidateParticipant(cCode, cOpType, cDocType) class WebExTaxStudioModel
+    local aArea      as array
+    local cKey       as character
+    local jRes       as json
+    local jUpd       as json
+    local lUseFornec as logical
+
+    paramtype 1 var cCode    as character optional default ""
+    paramtype 2 var cOpType  as character optional default "S"
+    paramtype 3 var cDocType as character optional default "N"
+
+    aArea := GetArea()
+    cKey  := AllTrim(cCode)
+    jRes  := JSONObject():New()
+    jUpd  := JSONObject():New()
+
+    jRes["ok"] := .T.
+    if (Empty(cKey))
+        RestArea(aArea)
+        FWFreeArray(@aArea)
+        return(jRes)
+    endif
+
+    lUseFornec := ::UseSupplier(cOpType, cDocType)
+
+    if (lUseFornec)
+        dbSelectArea("SA2")
+        SA2->(dbSetOrder(1))
+        if (SA2->(dbSeek(xFilial("SA2") + PadR(cKey, TamSX3("A2_COD")[1]))))
+            jUpd["T_LOJA"]    := AllTrim(SA2->A2_LOJA)
+            jUpd["T_TIPOCLI"] := AllTrim(SA2->A2_TIPO)
+            jUpd["T_PARTNOM"] := AllTrim(SA2->A2_NOME)
+            jRes["values"]    := jUpd
+        else
+            jRes["ok"]         := .F.
+            jRes["errorField"] := "T_PART"
+            jRes["message"]    := "Fornecedor '" + cKey + "' nao encontrado na SA2 (use F3)."
+        endif
+    else
+        dbSelectArea("SA1")
+        SA1->(dbSetOrder(1))
+        if (SA1->(dbSeek(xFilial("SA1") + PadR(cKey, TamSX3("A1_COD")[1]))))
+            jUpd["T_LOJA"]    := AllTrim(SA1->A1_LOJA)
+            jUpd["T_TIPOCLI"] := AllTrim(SA1->A1_TIPO)
+            jUpd["T_PARTNOM"] := AllTrim(SA1->A1_NOME)
+            jRes["values"]    := jUpd
+        else
+            jRes["ok"]         := .F.
+            jRes["errorField"] := "T_PART"
+            jRes["message"]    := "Cliente '" + cKey + "' nao encontrado na SA1 (use F3)."
+        endif
+    endif
+
+    RestArea(aArea)
+    FWFreeArray(@aArea)
+return(jRes)
+
+method EditItemCell(cItem, cField, xVal) class WebExTaxStudioModel
+    local aArea  as array
+    local cUpFld as character
+    local cVal   as character
+    local jRes   as json
+    local nRow   as numeric
+    local nVal   as numeric
+
+    paramtype 1 var cItem  as character
+    paramtype 2 var cField as character
+
+    aArea  := GetArea()
+    cUpFld := Upper(AllTrim(cField))
+    cVal   := AllTrim(cValToChar(xVal))
+    jRes   := JSONObject():New()
+    nRow   := ::FindItemRow(cItem)
+
+    if (nRow == 0)
+        jRes["ok"]      := .F.
+        jRes["message"] := "Linha invalida no grid de itens."
+        RestArea(aArea)
+        FWFreeArray(@aArea)
+        return(jRes)
+    endif
+
+    if (cUpFld == "IT_PRODUTO")
+        if (!Empty(cVal))
+            dbSelectArea("SB1")
+            SB1->(dbSetOrder(1))
+            if (!SB1->(dbSeek(xFilial("SB1") + PadR(cVal, TamSX3("B1_COD")[1]))))
+                jRes["ok"]           := .F.
+                jRes["feedbackType"] := "warning"
+                jRes["message"]      := "Produto '" + cVal + "' nao encontrado na SB1 (use F3)."
+                RestArea(aArea)
+                FWFreeArray(@aArea)
+                return(jRes)
+            endif
+            ::aItemsBuf[nRow][2] := AllTrim(SB1->B1_COD)
+            ::aItemsBuf[nRow][3] := AllTrim(SB1->B1_DESC)
+            if (SB1->B1_PRV1 > 0)
+                ::aItemsBuf[nRow][7] := SB1->B1_PRV1
+            endif
+        else
+            ::aItemsBuf[nRow][2] := ""
+            ::aItemsBuf[nRow][3] := ""
+        endif
+    elseif (cUpFld == "IT_TES")
+        if (!Empty(cVal))
+            dbSelectArea("SF4")
+            SF4->(dbSetOrder(1))
+            if (!SF4->(dbSeek(xFilial("SF4") + PadR(cVal, TamSX3("F4_CODIGO")[1]))))
+                jRes["ok"]           := .F.
+                jRes["feedbackType"] := "warning"
+                jRes["message"]      := "TES '" + cVal + "' invalida na SF4 (use F3)."
+                RestArea(aArea)
+                FWFreeArray(@aArea)
+                return(jRes)
+            endif
+            ::aItemsBuf[nRow][4] := AllTrim(SF4->F4_CODIGO)
+            if (!Empty(AllTrim(SF4->F4_CF)))
+                ::aItemsBuf[nRow][5] := AllTrim(SF4->F4_CF)
+            endif
+        else
+            ::aItemsBuf[nRow][4] := ""
+        endif
+    elseif (cUpFld == "IT_CFOP")
+        ::aItemsBuf[nRow][5] := Upper(cVal)
+    elseif (cUpFld == "IT_QTD")
+        nVal := ::ParseNum(xVal, 0)
+        if (nVal <= 0)
+            jRes["ok"]           := .F.
+            jRes["feedbackType"] := "warning"
+            jRes["message"]      := "Quantidade deve ser maior que zero."
+            RestArea(aArea)
+            FWFreeArray(@aArea)
+            return(jRes)
+        endif
+        ::aItemsBuf[nRow][6] := nVal
+    elseif (cUpFld == "IT_PRCVEN")
+        nVal := ::ParseNum(xVal, 0)
+        if (nVal < 0)
+            jRes["ok"]           := .F.
+            jRes["feedbackType"] := "warning"
+            jRes["message"]      := "Valor unitario nao pode ser negativo."
+            RestArea(aArea)
+            FWFreeArray(@aArea)
+            return(jRes)
+        endif
+        ::aItemsBuf[nRow][7] := nVal
+    elseif (cUpFld == "IT_FRETE")
+        ::aItemsBuf[nRow][9] := Max(0, ::ParseNum(xVal, 0))
+    elseif (cUpFld == "IT_SEGURO")
+        ::aItemsBuf[nRow][10] := Max(0, ::ParseNum(xVal, 0))
+    elseif (cUpFld == "IT_DESCONT")
+        ::aItemsBuf[nRow][11] := Max(0, ::ParseNum(xVal, 0))
+    endif
+
+    ::aItemsBuf[nRow][8] := Round(::aItemsBuf[nRow][6] * ::aItemsBuf[nRow][7], 2)
+
+    RestArea(aArea)
+    FWFreeArray(@aArea)
+
+    jRes["ok"]      := .T.
+    jRes["refresh"] := .T.
+return(jRes)
+
+method AddItem() class WebExTaxStudioModel
+    local cNext as character
+    local jRes  as json
+
+    cNext := ::NextItemCode()
+    aAdd(::aItemsBuf, {cNext, "", "", "", "", 1, 1000.00, 1000.00, 0.00, 0.00, 0.00})
+
+    jRes := JSONObject():New()
+    jRes["ok"]      := .T.
+    jRes["refresh"] := .T.
+return(jRes)
+
+method RemoveItem(cItem) class WebExTaxStudioModel
+    local jRes as json
+    local nRow as numeric
+
+    paramtype 1 var cItem as character
+
+    jRes := JSONObject():New()
+    if (Len(::aItemsBuf) <= 1)
+        jRes["ok"]           := .F.
+        jRes["feedbackType"] := "warning"
+        jRes["message"]      := "Mantenha ao menos um item na simulacao."
+        return(jRes)
+    endif
+
+    nRow := ::FindItemRow(cItem)
+    if (nRow > 0)
+        aDel(::aItemsBuf, nRow)
+        aSize(::aItemsBuf, Len(::aItemsBuf) - 1)
+    endif
+
+    jRes["ok"]      := .T.
+    jRes["refresh"] := .T.
+return(jRes)
+
+
+method ApplyRuleScenario(cRuleCode, cProdMode, cCustomProd, cOpType, cDocType) class WebExTaxStudioModel
+    local aItems   as array
+    local jBuilt   as json
+    local jIt      as json
+    local jRes     as json
+    local jVals    as json
+    local nI       as numeric
+    local oBuilder as object
+
+    paramtype 1 var cRuleCode   as character optional default ""
+    paramtype 2 var cProdMode   as character optional default "LINKED"
+    paramtype 3 var cCustomProd as character optional default ""
+    paramtype 4 var cOpType     as character optional default "E"
+    paramtype 5 var cDocType    as character optional default "N"
+
+    oBuilder := WebExTaxScenarioBuilder():New()
+    jBuilt   := oBuilder:BuildFromRule(cRuleCode, cProdMode, cCustomProd, cOpType, cDocType)
+    FreeObj(@oBuilder)
+
+    jRes := JSONObject():New()
+    if (!jBuilt["ok"])
+        jRes["ok"] := .F.
+        jRes["feedbackType"] := "warning"
+        jRes["message"] := jBuilt["message"]
+        return(jRes)
+    endif
+
+    aItems := jBuilt["items"]
+    if (ValType(aItems) == "A" .and. Len(aItems) > 0)
+        aSize(::aItemsBuf, 0)
+        for nI := 1 to Len(aItems)
+            jIt := aItems[nI]
+            aAdd(::aItemsBuf, { ;
+                StrZero(nI, 2), ;
+                jIt["productCode"], ;
+                jIt["productDesc"], ;
+                jIt["tes"], ;
+                jIt["cfop"], ;
+                jIt["quantity"], ;
+                jIt["unitPrice"], ;
+                jIt["total"], ;
+                0.00, ;
+                0.00, ;
+                0.00 ;
+            })
+        next nI
+    endif
+
+    jVals := JSONObject():New()
+    jVals["T_OPTYPE"]  := jBuilt["operationType"]
+    jVals["T_TIPONF"]  := jBuilt["docType"]
+    jVals["T_DATA"]    := jBuilt["referenceDate"]
+    jVals["T_PART"]    := jBuilt["participantCode"]
+    jVals["T_LOJA"]    := jBuilt["participantStore"]
+    jVals["T_TIPOCLI"] := jBuilt["participantType"]
+    jVals["T_PARTNOM"] := jBuilt["participantName"]
+
+    jRes["ok"]           := .T.
+    jRes["refresh"]      := .T.
+    jRes["feedbackType"] := "info"
+    jRes["message"]      := jBuilt["message"]
+    jRes["values"]       := jVals
+    jRes["scenario"]     := jBuilt
+return(jRes)
+
+method ApplyBatchProducts(cProdList, cTES, cCFOP, nQty, nPrice) class WebExTaxStudioModel
+    local aArea    as array
+    local aCodes   as array
+    local cCode    as character
+    local cEffCFOP as character
+    local cEffTES  as character
+    local cRaw     as character
+    local jRes     as json
+    local nAdded   as numeric
+    local nI       as numeric
+    local nPrc     as numeric
+
+    paramtype 1 var cProdList as character optional default ""
+    paramtype 2 var cTES      as character optional default ""
+    paramtype 3 var cCFOP     as character optional default ""
+    paramtype 4 var nQty      as numeric   optional default 1
+    paramtype 5 var nPrice    as numeric   optional default 0
+
+    aArea    := GetArea()
+    cRaw     := StrTran(StrTran(AllTrim(cProdList), ";", ","), Chr(10), ",")
+    cRaw     := StrTran(cRaw, Chr(13), "")
+    aCodes   := StrTokArr2(cRaw, ",", .T.)
+    cEffTES  := AllTrim(cTES)
+    cEffCFOP := Upper(AllTrim(cCFOP))
+    nAdded   := 0
+    jRes     := JSONObject():New()
+
+    if (!Empty(cEffTES) .and. FWAliasInDic("SF4"))
+        dbSelectArea("SF4")
+        SF4->(dbSetOrder(1))
+        if (!SF4->(dbSeek(xFilial("SF4") + PadR(cEffTES, TamSX3("F4_CODIGO")[1]))))
+            jRes["ok"] := .F.
+            jRes["feedbackType"] := "warning"
+            jRes["message"] := "TES '" + cEffTES + "' invalida na SF4."
+            RestArea(aArea)
+            FWFreeArray(@aArea)
+            return(jRes)
+        endif
+        if (Empty(cEffCFOP) .and. !Empty(AllTrim(SF4->F4_CF)))
+            cEffCFOP := AllTrim(SF4->F4_CF)
+        endif
+    endif
+
+    dbSelectArea("SB1")
+    SB1->(dbSetOrder(1))
+
+    if (Len(aCodes) == 0)
+        SB1->(dbSeek(xFilial("SB1")))
+        while (SB1->(!Eof()) .and. SB1->B1_FILIAL == xFilial("SB1") .and. Len(aCodes) < 10)
+            aAdd(aCodes, AllTrim(SB1->B1_COD))
+            SB1->(dbSkip())
+        enddo
+    endif
+
+    if (Len(aCodes) > 0)
+        aSize(::aItemsBuf, 0)
+        for nI := 1 to Len(aCodes)
+            cCode := AllTrim(aCodes[nI])
+            if (!Empty(cCode) .and. SB1->(dbSeek(xFilial("SB1") + PadR(cCode, TamSX3("B1_COD")[1]))))
+                nAdded += 1
+                nPrc := iif(nPrice > 0, nPrice, iif(SB1->B1_PRV1 > 0, SB1->B1_PRV1, 1000.00))
+                aAdd(::aItemsBuf, { ;
+                    StrZero(nAdded, 2), ;
+                    AllTrim(SB1->B1_COD), ;
+                    AllTrim(SB1->B1_DESC), ;
+                    cEffTES, ;
+                    cEffCFOP, ;
+                    Max(1, nQty), ;
+                    nPrc, ;
+                    Round(Max(1, nQty) * nPrc, 2), ;
+                    0.00, ;
+                    0.00, ;
+                    0.00 ;
+                })
+            endif
+        next nI
+    endif
+
+    if (Len(::aItemsBuf) == 0)
+        aAdd(::aItemsBuf, {"01", "", "", "", "", 1, 1000.00, 1000.00, 0.00, 0.00, 0.00})
+        jRes["ok"] := .F.
+        jRes["feedbackType"] := "warning"
+        jRes["message"] := "Nenhum produto valido encontrado na SB1 para o lote informado."
+    else
+        jRes["ok"] := .T.
+        jRes["refresh"] := .T.
+        jRes["feedbackType"] := "success"
+        jRes["message"] := "Lote carregado com " + cValToChar(nAdded) + " produto(s) na grid de itens."
+    endif
+
+    RestArea(aArea)
+    FWFreeArray(@aArea)
+    FWFreeArray(@aCodes)
+return(jRes)
+
+method RunSimulation(jHeaderVals) class WebExTaxStudioModel
+    local aItems  as array
+    local jItem   as json
+    local jOver   as json
+    local jParams as json
+    local jRes    as json
+    local jSim    as json
+    local nI      as numeric
+    local oDryRun as object
+    local oError  as object
+
+    paramtype 1 var jHeaderVals as json
+
+    aItems  := Array(0)
+    jRes    := JSONObject():New()
+    jParams := JSONObject():New()
+    jOver   := JSONObject():New()
+
+    try
+        jParams["branch"]           := iif(Type("cFilAnt") == "C", AllTrim(cFilAnt), AllTrim(cValToChar(jHeaderVals["T_FILIAL"])))
+        jParams["operationType"]    := Upper(AllTrim(cValToChar(jHeaderVals["T_OPTYPE"])))
+        jParams["docType"]          := Upper(AllTrim(cValToChar(jHeaderVals["T_TIPONF"])))
+        jParams["referenceDate"]    := AllTrim(cValToChar(jHeaderVals["T_DATA"]))
+        jParams["participantCode"]  := AllTrim(cValToChar(jHeaderVals["T_PART"]))
+        jParams["participantStore"] := AllTrim(cValToChar(jHeaderVals["T_LOJA"]))
+
+        jOver["state"]       := Upper(AllTrim(cValToChar(jHeaderVals["T_UFOVER"])))
+        jOver["ncm"]         := AllTrim(cValToChar(jHeaderVals["T_NCMOVER"]))
+        jParams["overrides"] := jOver
+
+        for nI := 1 to Len(::aItemsBuf)
+            if (!Empty(AllTrim(::aItemsBuf[nI][2])))
+                jItem := JSONObject():New()
+                jItem["productCode"] := AllTrim(::aItemsBuf[nI][2])
+                jItem["tes"]         := AllTrim(::aItemsBuf[nI][4])
+                jItem["cfop"]        := AllTrim(::aItemsBuf[nI][5])
+                jItem["quantity"]    := ::aItemsBuf[nI][6]
+                jItem["unitPrice"]   := ::aItemsBuf[nI][7]
+                jItem["freight"]     := ::aItemsBuf[nI][9]
+                jItem["insurance"]   := ::aItemsBuf[nI][10]
+                jItem["discount"]    := ::aItemsBuf[nI][11]
+                aAdd(aItems, jItem)
+            endif
+        next nI
+
+        if (Len(aItems) == 0)
+            UserException("Informe ao menos um Produto na grid de Itens (use F3 na coluna Produto).")
+        endif
+        jParams["items"] := aItems
+
+        oDryRun := WebExTaxDryRunEngine():New()
+        jSim    := oDryRun:Simulate(jParams)
+        FreeObj(@oDryRun)
+
+        ::jLastSim := jSim
+        aAdd(::aSnapshots, jSim)
+        if (Len(::aSnapshots) > 10)
+            aDel(::aSnapshots, 1)
+            aSize(::aSnapshots, Len(::aSnapshots) - 1)
+        endif
+
+        jRes["ok"]            := .T.
+        jRes["feedbackType"]  := "success"
+        jRes["message"]       := "Simulacao concluida (" + cValToChar(Len(aItems)) + " item(ns) | " + cValToChar(Len(jSim["taxes"])) + " tributo(s) | Filial " + jParams["branch"] + ")."
+        jRes["taxSimulation"] := jSim
+    catch oError
+        jRes["ok"]                := .F.
+        jRes["feedbackType"]      := "danger"
+        jRes["message"]           := cValToChar(oError:Description)
+        jRes["openMessageCenter"] := .T.
+        if (ValType(oError) == "O")
+            FreeObj(@oError)
+        endif
+    endtry
+
+    FreeObj(@jParams)
+    FreeObj(@jOver)
+return(jRes)
+
+method Clean() class WebExTaxStudioModel
+    if (ValType(::aItemsBuf) == "A")
+        aSize(::aItemsBuf, 0)
+    endif
+    if (ValType(::aSnapshots) == "A")
+        aSize(::aSnapshots, 0)
+    endif
+    ::jLastSim := NIL
+return(NIL)

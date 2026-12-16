@@ -34,8 +34,15 @@ smartclient.ini
 Thumbs.db
 desktop.ini
 
-# Builds / Artefatos temporários
+# Builds / Artefatos temporarios
+tmp/
 dist/
 build/
 out/
 node_modules/
+/.advpl
+.github/instructions/tds-vscode-1-0-3.instructions.md
+src/backend/.gitkeep
+/src/backend
+/src/backend
+/src/frontend

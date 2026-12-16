@@ -1,0 +1,882 @@
+#include "fw.webex.th"
+#include "fw.webex.totvs.features.th"
+#include "fw.webex.object.context.th"
+#include "fw.webex.tax.studio.th"
+
+namespace FWWebEx
+
+using namespace FWWebEx
+using namespace FWWebEx.Tools
+using namespace FWWebEx.TaxStudio
+
+/*
+    WebExTaxStudioView (Camada View - MVC)
+    Composicao 100% visual via DSL WITH WEBEXOBJECT do FWWebEx.
+    Nao contem regras fiscais nem acessos diretos a tabelas (dbSeek/MATXFIS);
+    toda interacao do usuario e delegada ao WebExTaxStudioController.
+*/
+class WebExTaxStudioView from WebExControl
+
+    private data oBranchTree as object
+    private data oController as object
+    private data oFormView   as object
+    private data oItemsGrid  as object
+
+    public method New(oController as object) as object
+    public method GetRequiredResources() as array
+    public method RefreshItemsGrid(aItems as array) as logical
+    public method Clean() as variant
+
+    private method BuildItemsGrid() as object
+    private method BuildGridCol(cTitle as character, cField as character, bData as codeblock, cType as character, cPic as character, nAlign as numeric, nSize as numeric, nDec as numeric, lEdit as logical, cLookUp as character) as object
+    private method BuildFormView() as object
+    private method BuildLayout() as object
+    private method BuildPlaygroundPanel() as object
+    private method BuildResultsPanel() as object
+    private method BuildXRayPanel() as object
+    private method BuildComparePanel() as object
+    private method BuildMemoryModal() as object
+    private method AddNavTab(cTabKey as character, cLabel as character, lActive as logical, lDisabled as logical) as object
+    private method AddDiagCard(cTitle as character, cBodyID as character, cInitialText as character) as object
+    private method AddKpiCard(cTitle as character, cValueID as character) as object
+    private method GetSX3Pic(cField as character, cDefault as character) as character
+
+endclass
+
+method New(oController) class WebExTaxStudioView
+    local bOnBrChg as codeblock
+    local oCtrl    as object
+
+    paramtype 1 var oController as object
+
+    _Super:New("div")
+    ::oController := oController
+    oCtrl         := oController
+
+    bOnBrChg := {|cFil, jNode| oCtrl:OnBranchChange(cFil, jNode) }
+    ::oBranchTree := WebExBranchHelper():BuildBranchTree("tree_taxstudio_branches", "", bOnBrChg, "Filiais (SM0)")
+    ::oBranchTree:Activate()
+
+    ::oItemsGrid := ::BuildItemsGrid()
+    ::oFormView  := ::BuildFormView()
+
+    ::SetFixedID("taxstudio-root")
+    ::AddClass("container-fluid px-2 py-2 taxstudio-shell")
+    ::SetAttr("data-evt-request", FWWEBEX_TAX_STUDIO_EVT_REQUEST)
+    ::SetAttr("data-evt-response", FWWEBEX_TAX_STUDIO_EVT_RESPONSE)
+    ::SetAttr("data-app-version", FWWEBEX_TAX_STUDIO_VERSION)
+    ::BuildLayout()
+return(self)
+
+method GetRequiredResources() class WebExTaxStudioView
+    local aRes as array
+
+    aRes := Array(0)
+    aAdd(aRes, "fw.webex.form.view.js")
+    aAdd(aRes, "fw.webex.tree.js")
+    aAdd(aRes, "fw.webex.lookup.js")
+    aAdd(aRes, "fw.webex.modal.js")
+    aAdd(aRes, "fw.webex.report.js")
+    aAdd(aRes, "fw.webex.tax.studio.css")
+    aAdd(aRes, "fw.webex.tax.studio.js")
+return(aRes)
+
+method RefreshItemsGrid(aItems) class WebExTaxStudioView
+    paramtype 1 var aItems as array
+
+    if (ValType(::oItemsGrid) == "O")
+        ::oItemsGrid:SetArray(aItems)
+    endif
+return(.T.)
+
+method GetSX3Pic(cField, cDefault) class WebExTaxStudioView
+    local cPic as character
+
+    paramtype 1 var cField   as character
+    paramtype 2 var cDefault as character optional default ""
+
+    cPic := cDefault
+    if (FindFunction("GetSX3Cache"))
+        cPic := AllTrim(cValToChar(GetSX3Cache(cField, "X3_PICTURE")))
+        if (Empty(cPic))
+            cPic := cDefault
+        endif
+    endif
+return(cPic)
+
+method BuildGridCol(cTitle, cField, bData, cType, cPic, nAlign, nSize, nDec, lEdit, cLookUp) class WebExTaxStudioView
+    local oCol as object
+
+    paramtype 1  var cTitle  as character
+    paramtype 2  var cField  as character
+    paramtype 3  var bData   as block
+    paramtype 4  var cType   as character
+    paramtype 5  var cPic    as character optional default ""
+    paramtype 6  var nAlign  as numeric   optional default FWWEBEX_BROWSE_ALIGN_LEFT
+    paramtype 7  var nSize   as numeric   optional default 10
+    paramtype 8  var nDec    as numeric   optional default 0
+    paramtype 9  var lEdit   as logical   optional default .F.
+    paramtype 10 var cLookUp as character optional default ""
+
+    oCol := WebExBrowseColumn():New(cTitle, bData, cType, cPic, nAlign, nSize, nDec)
+    oCol:SetField(cField)
+    oCol:SetEdit(lEdit)
+    if (!Empty(cLookUp))
+        oCol:SetLookUp(cLookUp)
+    endif
+return(oCol)
+
+method BuildItemsGrid() class WebExTaxStudioView
+    local oBrw  as object
+    local oCtrl as object
+
+    oCtrl := ::oController
+    oBrw  := WebExBrowse():New("")
+    oBrw:SetFixedID("brw_taxstudio_items")
+    oBrw:SetStateId("taxstudio_sim_items_grid")
+    oBrw:SetDataArray()
+    oBrw:SetArray(::oController:GetModel():GetItems())
+    oBrw:SetPageLength(5)
+    oBrw:SetServerSide(.T.)
+    oBrw:SetFeedbackMode("HEADER")
+    oBrw:SetToastOptions("top-center", 3500, .T.)
+
+    oBrw:AddColumn(::BuildGridCol("Item",        "IT_ITEM",    {|oB, aR| aR[1]  }, "C", "@!",               FWWEBEX_BROWSE_ALIGN_CENTER,  5, 0, .F., ""))
+    oBrw:AddColumn(::BuildGridCol("Produto",     "IT_PRODUTO", {|oB, aR| aR[2]  }, "C", ::GetSX3Pic("B1_COD", "@!"), FWWEBEX_BROWSE_ALIGN_LEFT, 16, 0, .T., "TAX_SB1"))
+    oBrw:AddColumn(::BuildGridCol("Descri&ccedil;&atilde;o", "IT_DESC", {|oB, aR| aR[3] }, "C", "",         FWWEBEX_BROWSE_ALIGN_LEFT,   20, 0, .F., ""))
+    oBrw:AddColumn(::BuildGridCol("TES",         "IT_TES",     {|oB, aR| aR[4]  }, "C", ::GetSX3Pic("F4_CODIGO", "@!"), FWWEBEX_BROWSE_ALIGN_CENTER, 6, 0, .T., "TAX_SF4"))
+    oBrw:AddColumn(::BuildGridCol("CFOP",        "IT_CFOP",    {|oB, aR| aR[5]  }, "C", ::GetSX3Pic("D1_CF", "@!"),     FWWEBEX_BROWSE_ALIGN_CENTER, 6, 0, .T., ""))
+    oBrw:AddColumn(::BuildGridCol("Quantidade",  "IT_QTD",     {|oB, aR| aR[6]  }, "N", "@E 999,999.99",     FWWEBEX_BROWSE_ALIGN_RIGHT, 10, 2, .T., ""))
+    oBrw:AddColumn(::BuildGridCol("Vlr. Unit.",  "IT_PRCVEN",  {|oB, aR| aR[7]  }, "N", "@E 999,999.99",     FWWEBEX_BROWSE_ALIGN_RIGHT, 12, 2, .T., ""))
+    oBrw:AddColumn(::BuildGridCol("Vlr. Total",  "IT_TOTAL",   {|oB, aR| aR[8]  }, "N", "@E 999,999,999.99", FWWEBEX_BROWSE_ALIGN_RIGHT, 14, 2, .F., ""))
+    oBrw:AddColumn(::BuildGridCol("Frete",       "IT_FRETE",   {|oB, aR| aR[9]  }, "N", "@E 999,999.99",     FWWEBEX_BROWSE_ALIGN_RIGHT, 10, 2, .T., ""))
+    oBrw:AddColumn(::BuildGridCol("Seguro",      "IT_SEGURO",  {|oB, aR| aR[10] }, "N", "@E 999,999.99",     FWWEBEX_BROWSE_ALIGN_RIGHT, 10, 2, .T., ""))
+    oBrw:AddColumn(::BuildGridCol("Desconto",    "IT_DESCONT", {|oB, aR| aR[11] }, "N", "@E 999,999.99",     FWWEBEX_BROWSE_ALIGN_RIGHT, 10, 2, .T., ""))
+
+    oBrw:SetCellEdit({|oB, nK, cFld, xVal, aR| oCtrl:OnGridCellEdit(aR[1], cFld, xVal) })
+    oBrw:AddButton("+ Novo Item", {|oB| oCtrl:OnGridAddItem() }, "", "btn btn-sm btn-outline-success")
+    oBrw:AddRowAction("Remover Linha", {|oB, nK, aR| oCtrl:OnGridRemoveItem(aR[1]) }, "", "btn btn-sm btn-outline-danger")
+return(oBrw)
+
+method BuildFormView() class WebExTaxStudioView
+    local jInit   as json
+    local oCtrl   as object
+    local oFV     as object
+    local oStruct as object
+
+    oCtrl := ::oController
+
+    oStruct := WebExFormViewStruct():New("TAXSIM")
+
+    oStruct:AddGroup("GRP_CTX", "Cabe&ccedil;alho Fiscal (Filial SM0 / Opera&ccedil;&atilde;o / Devolu&ccedil;&atilde;o / Participante)", "", 12)
+    oStruct:AddField("T_FILIAL",  "01", "Filial (SM0)",    "Filial Ativa",        {}, "C", "@!", NIL, "", .F., "", "GRP_CTX", {}, 0, "", .T., 2)
+    oStruct:AddField("T_OPTYPE",  "02", "Opera&ccedil;&atilde;o", "Tipo de Operacao", {}, "C", "", NIL, "", .T., "", "GRP_CTX", {"S=S - Saida", "E=E - Entrada"}, 0, "", .T., 3)
+    oStruct:AddField("T_TIPONF",  "03", "Tipo Doc.",       "Tipo do Documento",   {}, "C", "", NIL, "", .T., "", "GRP_CTX", {"N=N - Normal", "D=D - Devolucao (Inverte SA1/SA2)", "B=B - Beneficiamento (Inverte SA1/SA2)"}, 0, "", .T., 3)
+    oStruct:AddField("T_DATA",    "04", "Data Ref.",       "Data de Referencia",  {}, "D", "", NIL, "", .T., "", "GRP_CTX", {}, 0, "", .T., 2)
+    oStruct:AddField("T_UFOVER",  "05", "Override UF",     "UF (Opcional)",       {}, "C", "@!", NIL, "", .T., "", "GRP_CTX", {}, 0, "", .F., 1)
+    oStruct:AddField("T_NCMOVER", "06", "Override NCM",    "NCM (Opcional)",      {}, "C", "@!", NIL, "", .T., "", "GRP_CTX", {}, 0, "", .F., 1)
+    oStruct:AddField("T_PART",    "06", "Cliente / Forn.", "Codigo Participante", {}, "C", ::GetSX3Pic("A1_COD", "@!"), NIL, "TAX_SA1", .T., "", "GRP_CTX", {}, 0, "", .T., 3)
+    oStruct:AddField("T_LOJA",    "07", "Loja",            "Loja",                {}, "C", ::GetSX3Pic("A1_LOJA", "@!"), NIL, "", .T., "", "GRP_CTX", {}, 0, "", .T., 2)
+    oStruct:AddField("T_TIPOCLI", "08", "Tipo",            "Tipo Participante",   {}, "C", "", NIL, "", .T., "", "GRP_CTX", {"F=F - Cons.Final", "L=L - Prod.Rural", "R=R - Revendedor", "S=S - Solidario", "X=X - Exportacao"}, 0, "", .F., 3)
+    oStruct:AddField("T_PARTNOM", "09", "Raz&atilde;o Social", "Nome / Razao Social", {}, "C", "", NIL, "", .F., "", "GRP_CTX", {}, 0, "", .F., 4)
+
+    oFV := WebExFormView():New("Simula&ccedil;&atilde;o de Documento Fiscal (Dry-Run)")
+    oFV:SetFixedID("fv_taxstudio_sim")
+    oFV:SetOperation(FWWEBEX_OP_INSERT)
+    oFV:SetModalDismiss(.F.)
+    oFV:SetFeedbackMode("HEADER")
+    oFV:SetToastOptions("top-center", 2500, .T.)
+    oFV:AddField("VIEW_TAX", oStruct, "TAXMASTER")
+    oFV:AddGrid("VIEW_ITM", ::oItemsGrid, "Itens do Documento (SB1 / SF4 / CFOP - F3 Inline)")
+
+    oFV:SetFieldValid("T_PART", {|oF, cFld, xV| oCtrl:OnValidateParticipant(oF, xV) })
+    oFV:SetCommitAction({|oF, jVals, nOp| oCtrl:OnFormCommit(oF, jVals, nOp) })
+
+    jInit := ::oController:GetModel():GetInitialHeaderValues()
+    oFV:SetValues(jInit)
+    oFV:Activate()
+return(oFV)
+
+method BuildLayout() class WebExTaxStudioView
+    local aLookups as array
+    local cCSS     as character
+    local cFil     as character
+    local cJS      as character
+    local nI       as numeric
+
+    aLookups := ::oController:GetLookups()
+    cFil     := iif(Type("cFilAnt") == "C", AllTrim(cFilAnt), "")
+
+    cCSS := ::GetResourceContent("fw.webex.tax.studio.css")
+    if (Empty(cCSS))
+        ConOut("[WebExTaxStudio][WARN] Resource 'fw.webex.tax.studio.css' nao encontrado no RPO.")
+    endif
+
+    cJS := ::GetResourceContent("fw.webex.tax.studio.js")
+    if (Empty(cJS))
+        ConOut("[WebExTaxStudio][WARN] Resource 'fw.webex.tax.studio.js' nao encontrado no RPO.")
+    endif
+
+    WITH WEBEXOBJECT self
+        if (!Empty(cCSS))
+            WITH WEBEXOBJECT CLASS WebExStyle
+                .:SetContent(cCSS)
+            END WEBEXOBJECT
+        endif
+
+        WITH WEBEXOBJECT CLASS WebExControl ARGS "header"
+            .:AddClass("taxstudio-header d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2")
+            WITH WEBEXOBJECT CLASS WebExDiv
+                WITH WEBEXOBJECT CLASS WebExH5
+                    .:AddClass("taxstudio-title mb-0")
+                    .:SetContent("WebExTaxStudio")
+                END WEBEXOBJECT
+                WITH WEBEXOBJECT CLASS WebExControl ARGS "small"
+                    .:AddClass("taxstudio-subtitle")
+                    .:SetContent("Emulador e Raio-X Tribut&aacute;rio &middot; Read-Only Dry-Run")
+                END WEBEXOBJECT
+            END WEBEXOBJECT
+            WITH WEBEXOBJECT CLASS WebExDiv
+                .:AddClass("d-flex flex-wrap align-items-center gap-2")
+                WITH WEBEXOBJECT CLASS WebExSpan
+                    .:SetFixedID("taxstudio-badge-branch")
+                    .:AddClass("badge taxstudio-badge")
+                    .:SetContent("Filial Ativa: " + iif(Empty(cFil), "-", cFil))
+                END WEBEXOBJECT
+                WITH WEBEXOBJECT CLASS WebExSpan
+                    .:SetFixedID("taxstudio-badge-status")
+                    .:AddClass("badge taxstudio-badge")
+                    .:SetContent("Verificando ambiente...")
+                END WEBEXOBJECT
+                WITH WEBEXOBJECT CLASS WebExButton ARGS "Ocultar Filiais", "button"
+                    .:SetFixedID("taxstudio-btn-toggle-branches")
+                    .:AddClass("btn btn-sm taxstudio-filter-btn")
+                END WEBEXOBJECT
+                WITH WEBEXOBJECT CLASS WebExButton ARGS "Grade: Off", "button"
+                    .:SetFixedID("taxstudio-btn-toggle-gridlines")
+                    .:AddClass("btn btn-sm taxstudio-filter-btn")
+                    .:SetAttr("title", "Exibir ou ocultar linhas divisorias de colunas nas tabelas")
+                END WEBEXOBJECT
+                WITH WEBEXOBJECT CLASS WebExButton ARGS "Revalidar Ambiente", "button"
+                    .:SetFixedID("taxstudio-btn-refresh")
+                    .:AddClass("btn btn-sm taxstudio-btn-accent")
+                END WEBEXOBJECT
+                WITH WEBEXOBJECT CLASS WebExButton ARGS "&#128276; <span id='taxstudio-msgcenter-count' class='badge bg-primary ms-1'>0</span>", "button"
+                    .:SetFixedID("taxstudio-btn-msgcenter")
+                    .:AddClass("btn btn-sm taxstudio-filter-btn taxstudio-bell-btn")
+                    .:SetAttr("title", "Central de Mensagens")
+                    .:SetAttr("aria-label", "Central de Mensagens")
+                END WEBEXOBJECT
+            END WEBEXOBJECT
+        END WEBEXOBJECT
+
+        WITH WEBEXOBJECT CLASS WebExDiv
+            .:AddClass("row g-2")
+
+            WITH WEBEXOBJECT CLASS WebExDiv
+                .:SetFixedID("taxstudio-branch-col")
+                .:AddClass("col-12 col-lg-3")
+                .:AddChild(::oBranchTree)
+            END WEBEXOBJECT
+
+            WITH WEBEXOBJECT CLASS WebExDiv
+                .:SetFixedID("taxstudio-main-col")
+                .:AddClass("col-12 col-lg-9")
+
+                WITH WEBEXOBJECT CLASS WebExControl ARGS "ul"
+                    .:AddClass("nav nav-tabs taxstudio-tabs mb-2")
+                    .:SetAttr("role", "tablist")
+                    self:AddNavTab("health", "Diagn&oacute;stico", .T., .F.)
+                    self:AddNavTab("playground", "Simula&ccedil;&atilde;o", .F., .F.)
+                    self:AddNavTab("results", "C&aacute;lculos <span id='taxstudio-tab-calc-count' class='badge bg-secondary ms-1'>0</span>", .F., .F.)
+                    self:AddNavTab("xray", "Raio-X F2B <span id='taxstudio-tab-xray-count' class='badge bg-secondary ms-1'>0</span>", .F., .F.)
+                    self:AddNavTab("compare", "Comparador <span id='taxstudio-tab-compare-count' class='badge bg-secondary ms-1'>0</span>", .F., .F.)
+                END WEBEXOBJECT
+
+                WITH WEBEXOBJECT CLASS WebExControl ARGS "main"
+                    .:SetFixedID("taxstudio-health-panel")
+                    .:AddClass("row g-2")
+                    self:AddDiagCard("Ambiente Protheus", "taxstudio-env-body", "Aguardando resposta via TWebChannel...")
+                    self:AddDiagCard("Motor Fiscal (MATXFIS)", "taxstudio-func-body", "Aguardando...")
+                    self:AddDiagCard("Dicion&aacute;rio Fiscal (F2B / CIN / SF4)", "taxstudio-tables-body", "Aguardando...")
+                END WEBEXOBJECT
+
+                self:BuildPlaygroundPanel()
+                self:BuildResultsPanel()
+                self:BuildXRayPanel()
+                self:BuildComparePanel()
+            END WEBEXOBJECT
+        END WEBEXOBJECT
+
+        self:BuildMemoryModal()
+
+        for nI := 1 to Len(aLookups)
+            .:AddChild(aLookups[nI])
+        next nI
+
+        if (!Empty(cJS))
+            WITH WEBEXOBJECT CLASS WebExScript
+                .:SetContent(cJS)
+            END WEBEXOBJECT
+        endif
+    END WEBEXOBJECT NOADDCHILD
+
+return(self)
+
+method BuildMemoryModal() class WebExTaxStudioView
+    WITH WEBEXOBJECT CLASS WebExDiv
+        .:SetFixedID("taxstudio-memory-modal")
+        .:AddClass("taxstudio-modal-backdrop d-none")
+        .:SetAttr("role", "dialog")
+        .:SetAttr("aria-modal", "true")
+        WITH WEBEXOBJECT CLASS WebExDiv
+            .:AddClass("taxstudio-modal-dialog card taxstudio-card shadow-lg")
+            WITH WEBEXOBJECT CLASS WebExDiv
+                .:SetFixedID("taxstudio-memory-header")
+                .:AddClass("card-header d-flex align-items-center justify-content-between gap-2")
+                WITH WEBEXOBJECT CLASS WebExSpan
+                    .:SetFixedID("taxstudio-memory-title")
+                    .:SetContent("Mem&oacute;ria de C&aacute;lculo")
+                END WEBEXOBJECT
+                WITH WEBEXOBJECT CLASS WebExDiv
+                    .:AddClass("d-flex align-items-center gap-1")
+                    WITH WEBEXOBJECT CLASS WebExButton ARGS "&#x26F6;", "button"
+                        .:SetFixedID("taxstudio-btn-expand-memory")
+                        .:AddClass("btn btn-sm taxstudio-filter-btn fwwebex-modal-expand-btn")
+                        .:SetAttr("aria-label", "Expandir")
+                        .:SetAttr("title", "Expandir")
+                    END WEBEXOBJECT
+                    WITH WEBEXOBJECT CLASS WebExButton ARGS "&times;", "button"
+                        .:SetFixedID("taxstudio-btn-close-memory")
+                        .:AddClass("btn btn-sm taxstudio-filter-btn fwwebex-modal-close-btn")
+                        .:SetAttr("aria-label", "Fechar")
+                        .:SetAttr("title", "Fechar")
+                    END WEBEXOBJECT
+                END WEBEXOBJECT
+            END WEBEXOBJECT
+            WITH WEBEXOBJECT CLASS WebExDiv
+                .:SetFixedID("taxstudio-memory-body")
+                .:AddClass("card-body small")
+                .:SetContent("")
+            END WEBEXOBJECT
+            WITH WEBEXOBJECT CLASS WebExDiv
+                .:AddClass("card-footer d-flex justify-content-end gap-2")
+                WITH WEBEXOBJECT CLASS WebExButton ARGS "Copiar Evid&ecirc;ncia (Markdown)", "button"
+                    .:SetFixedID("taxstudio-btn-copy-memory")
+                    .:AddClass("btn btn-sm taxstudio-btn-accent")
+                END WEBEXOBJECT
+                WITH WEBEXOBJECT CLASS WebExButton ARGS "Fechar", "button"
+                    .:SetFixedID("taxstudio-btn-close-memory-foot")
+                    .:AddClass("btn btn-sm taxstudio-filter-btn")
+                END WEBEXOBJECT
+            END WEBEXOBJECT
+        END WEBEXOBJECT
+    END WEBEXOBJECT
+return(self)
+
+method BuildPlaygroundPanel() class WebExTaxStudioView
+    WITH WEBEXOBJECT CLASS WebExDiv
+        .:SetFixedID("taxstudio-playground-panel")
+        .:AddClass("row g-2 d-none")
+
+        WITH WEBEXOBJECT CLASS WebExDiv
+            .:AddClass("col-12")
+            WITH WEBEXOBJECT CLASS WebExDiv
+                .:SetFixedID("taxstudio-sim-subbar")
+                .:AddClass("taxstudio-sim-subbar-inner")
+                WITH WEBEXOBJECT CLASS WebExDiv
+                    .:AddClass("btn-group btn-group-sm")
+                    .:SetAttr("role", "tablist")
+                    WITH WEBEXOBJECT CLASS WebExButton ARGS "Cabecalho", "button"
+                        .:SetFixedID("taxstudio-subtab-header")
+                        .:AddClass("btn btn-sm taxstudio-filter-btn taxstudio-sim-subtab active")
+                        .:SetAttr("data-sim-subtab", "header")
+                    END WEBEXOBJECT
+                    WITH WEBEXOBJECT CLASS WebExButton ARGS "Itens", "button"
+                        .:SetFixedID("taxstudio-subtab-items")
+                        .:AddClass("btn btn-sm taxstudio-filter-btn taxstudio-sim-subtab")
+                        .:SetAttr("data-sim-subtab", "items")
+                    END WEBEXOBJECT
+                END WEBEXOBJECT
+                WITH WEBEXOBJECT CLASS WebExDiv
+                    .:AddClass("d-flex flex-wrap align-items-center gap-2")
+                    WITH WEBEXOBJECT CLASS WebExButton ARGS "Gerador Dinamico (Regra F2B / Lote)", "button"
+                        .:SetFixedID("taxstudio-btn-toggle-dyn")
+                        .:AddClass("btn btn-sm taxstudio-filter-btn")
+                    END WEBEXOBJECT
+                END WEBEXOBJECT
+            END WEBEXOBJECT
+
+            WITH WEBEXOBJECT CLASS WebExDiv
+                .:SetFixedID("taxstudio-dyn-drawer")
+                .:AddClass("card taxstudio-card mb-2 d-none")
+                WITH WEBEXOBJECT CLASS WebExDiv
+                    .:AddClass("card-body py-2 px-3 small")
+                    WITH WEBEXOBJECT CLASS WebExDiv
+                        .:AddClass("row g-2 align-items-end")
+                        WITH WEBEXOBJECT CLASS WebExDiv
+                            .:AddClass("col-12 col-md-3")
+                            WITH WEBEXOBJECT CLASS WebExControl ARGS "label"
+                                .:AddClass("form-label mb-1 taxstudio-subtitle")
+                                .:SetContent("1) Por Regra F2B (F3)")
+                            END WEBEXOBJECT
+                            WITH WEBEXOBJECT CLASS WebExDiv
+                                .:AddClass("input-group input-group-sm")
+                                WITH WEBEXOBJECT CLASS WebExControl ARGS "input"
+                                    .:SetFixedID("tax-dyn-rule")
+                                    .:AddClass("form-control form-control-sm taxstudio-input")
+                                    .:SetAttr("type", "text")
+                                    .:SetAttr("placeholder", "Ex: TR0001")
+                                    .:SetAttr("data-fwwebex-lookup", "TAX_F2B")
+                                END WEBEXOBJECT
+                                WITH WEBEXOBJECT CLASS WebExButton ARGS "F3", "button"
+                                    .:AddClass("btn btn-sm taxstudio-f3-btn")
+                                    .:SetAttr("data-fwwebex-lookup-btn", "TAX_F2B")
+                                END WEBEXOBJECT
+                            END WEBEXOBJECT
+                        END WEBEXOBJECT
+                        WITH WEBEXOBJECT CLASS WebExDiv
+                            .:AddClass("col-12 col-md-3")
+                            WITH WEBEXOBJECT CLASS WebExControl ARGS "label"
+                                .:AddClass("form-label mb-1 taxstudio-subtitle")
+                                .:SetContent("Vinculo Produto x Regra")
+                            END WEBEXOBJECT
+                            WITH WEBEXOBJECT CLASS WebExControl ARGS "select"
+                                .:SetFixedID("tax-dyn-prodmode")
+                                .:AddClass("form-select form-select-sm taxstudio-input")
+                                WITH WEBEXOBJECT CLASS WebExControl ARGS "option"
+                                    .:SetAttr("value", "LINKED")
+                                    .:SetContent("Produto Vinculado (Match F24)")
+                                END WEBEXOBJECT
+                                WITH WEBEXOBJECT CLASS WebExControl ARGS "option"
+                                    .:SetAttr("value", "UNLINKED")
+                                    .:SetContent("Produto Nao Vinculado (No-Match)")
+                                END WEBEXOBJECT
+                            END WEBEXOBJECT
+                        END WEBEXOBJECT
+                        WITH WEBEXOBJECT CLASS WebExDiv
+                            .:AddClass("col-12 col-md-3")
+                            WITH WEBEXOBJECT CLASS WebExControl ARGS "label"
+                                .:AddClass("form-label mb-1 taxstudio-subtitle")
+                                .:SetContent("Produto Especifico (Opcional F3)")
+                            END WEBEXOBJECT
+                            WITH WEBEXOBJECT CLASS WebExDiv
+                                .:AddClass("input-group input-group-sm")
+                                WITH WEBEXOBJECT CLASS WebExControl ARGS "input"
+                                    .:SetFixedID("tax-dyn-prod")
+                                    .:AddClass("form-control form-control-sm taxstudio-input")
+                                    .:SetAttr("type", "text")
+                                    .:SetAttr("placeholder", "Automatico se vazio")
+                                    .:SetAttr("data-fwwebex-lookup", "TAX_SB1")
+                                END WEBEXOBJECT
+                                WITH WEBEXOBJECT CLASS WebExButton ARGS "F3", "button"
+                                    .:AddClass("btn btn-sm taxstudio-f3-btn")
+                                    .:SetAttr("data-fwwebex-lookup-btn", "TAX_SB1")
+                                END WEBEXOBJECT
+                            END WEBEXOBJECT
+                        END WEBEXOBJECT
+                        WITH WEBEXOBJECT CLASS WebExDiv
+                            .:AddClass("col-12 col-md-3 d-flex gap-1")
+                            WITH WEBEXOBJECT CLASS WebExButton ARGS "Montar & Simular Regra", "button"
+                                .:SetFixedID("taxstudio-btn-seed-rule")
+                                .:AddClass("btn btn-sm taxstudio-btn-accent w-100")
+                            END WEBEXOBJECT
+                        END WEBEXOBJECT
+                    END WEBEXOBJECT
+
+                    WITH WEBEXOBJECT CLASS WebExDiv
+                        .:AddClass("row g-2 align-items-end mt-2 pt-2 border-top")
+                        WITH WEBEXOBJECT CLASS WebExDiv
+                            .:AddClass("col-12 col-md-5")
+                            WITH WEBEXOBJECT CLASS WebExControl ARGS "label"
+                                .:AddClass("form-label mb-1 taxstudio-subtitle")
+                                .:SetContent("2) Lote Multi-Produto (codigos separados por virgula)")
+                            END WEBEXOBJECT
+                            WITH WEBEXOBJECT CLASS WebExControl ARGS "input"
+                                .:SetFixedID("tax-dyn-batch-prods")
+                                .:AddClass("form-control form-control-sm taxstudio-input")
+                                .:SetAttr("type", "text")
+                                .:SetAttr("placeholder", "Ex: PROD01, PROD02, PROD03")
+                            END WEBEXOBJECT
+                        END WEBEXOBJECT
+                        WITH WEBEXOBJECT CLASS WebExDiv
+                            .:AddClass("col-6 col-md-2")
+                            WITH WEBEXOBJECT CLASS WebExControl ARGS "label"
+                                .:AddClass("form-label mb-1 taxstudio-subtitle")
+                                .:SetContent("TES Lote (F3)")
+                            END WEBEXOBJECT
+                            WITH WEBEXOBJECT CLASS WebExDiv
+                                .:AddClass("input-group input-group-sm")
+                                WITH WEBEXOBJECT CLASS WebExControl ARGS "input"
+                                    .:SetFixedID("tax-dyn-batch-tes")
+                                    .:AddClass("form-control form-control-sm taxstudio-input")
+                                    .:SetAttr("type", "text")
+                                    .:SetAttr("placeholder", "Ex: 115")
+                                    .:SetAttr("data-fwwebex-lookup", "TAX_SF4")
+                                END WEBEXOBJECT
+                                WITH WEBEXOBJECT CLASS WebExButton ARGS "F3", "button"
+                                    .:AddClass("btn btn-sm taxstudio-f3-btn")
+                                    .:SetAttr("data-fwwebex-lookup-btn", "TAX_SF4")
+                                END WEBEXOBJECT
+                            END WEBEXOBJECT
+                        END WEBEXOBJECT
+                        WITH WEBEXOBJECT CLASS WebExDiv
+                            .:AddClass("col-6 col-md-2")
+                            WITH WEBEXOBJECT CLASS WebExControl ARGS "label"
+                                .:AddClass("form-label mb-1 taxstudio-subtitle")
+                                .:SetContent("CFOP (Opcional)")
+                            END WEBEXOBJECT
+                            WITH WEBEXOBJECT CLASS WebExControl ARGS "input"
+                                .:SetFixedID("tax-dyn-batch-cfop")
+                                .:AddClass("form-control form-control-sm taxstudio-input")
+                                .:SetAttr("type", "text")
+                                .:SetAttr("placeholder", "Auto SF4")
+                            END WEBEXOBJECT
+                        END WEBEXOBJECT
+                        WITH WEBEXOBJECT CLASS WebExDiv
+                            .:AddClass("col-12 col-md-3")
+                            WITH WEBEXOBJECT CLASS WebExButton ARGS "Simular Lote Produtos", "button"
+                                .:SetFixedID("taxstudio-btn-load-batch")
+                                .:AddClass("btn btn-sm taxstudio-filter-btn w-100")
+                            END WEBEXOBJECT
+                        END WEBEXOBJECT
+                    END WEBEXOBJECT
+                END WEBEXOBJECT
+            END WEBEXOBJECT
+
+            .:AddChild(::oFormView)
+        END WEBEXOBJECT
+    END WEBEXOBJECT
+return(self)
+
+method BuildResultsPanel() class WebExTaxStudioView
+    WITH WEBEXOBJECT CLASS WebExDiv
+        .:SetFixedID("taxstudio-results-panel")
+        .:AddClass("row g-2 d-none")
+
+        WITH WEBEXOBJECT CLASS WebExDiv
+            .:AddClass("col-12")
+            WITH WEBEXOBJECT CLASS WebExDiv
+                .:AddClass("row g-2 mb-2")
+                self:AddKpiCard("Mercadoria", "tax-kpi-merch")
+                self:AddKpiCard("Legado (TES)", "tax-kpi-legacy")
+                self:AddKpiCard("Configurador (F2B)", "tax-kpi-conf")
+                self:AddKpiCard("Carga Efetiva", "tax-kpi-rate")
+            END WEBEXOBJECT
+
+            WITH WEBEXOBJECT CLASS WebExControl ARGS "section"
+                .:AddClass("card taxstudio-card mb-2")
+                WITH WEBEXOBJECT CLASS WebExDiv
+                    .:AddClass("card-header d-flex flex-wrap align-items-center justify-content-between gap-2")
+                    WITH WEBEXOBJECT CLASS WebExSpan
+                        .:SetContent("Resumo por Produto (Matriz Configurador &times; Legado TES)")
+                    END WEBEXOBJECT
+                    WITH WEBEXOBJECT CLASS WebExSpan
+                        .:AddClass("taxstudio-subtitle small")
+                        .:SetContent("Clique em Filtrar em um item para isolar seus tributos abaixo")
+                    END WEBEXOBJECT
+                END WEBEXOBJECT
+                WITH WEBEXOBJECT CLASS WebExDiv
+                    .:SetFixedID("tax-sim-items-matrix")
+                    .:AddClass("card-body small")
+                    .:SetContent("Nenhum item simulado ainda.")
+                END WEBEXOBJECT
+            END WEBEXOBJECT
+
+            WITH WEBEXOBJECT CLASS WebExControl ARGS "section"
+                .:AddClass("card taxstudio-card")
+                WITH WEBEXOBJECT CLASS WebExDiv
+                    .:AddClass("card-header d-flex flex-wrap align-items-center justify-content-between gap-2")
+                    WITH WEBEXOBJECT CLASS WebExSpan
+                        .:SetFixedID("tax-sim-header-info")
+                        .:SetContent("Tributos Calculados (Legado vs. Configurador)")
+                    END WEBEXOBJECT
+                    WITH WEBEXOBJECT CLASS WebExDiv
+                        .:AddClass("d-flex flex-wrap align-items-center gap-2")
+                        WITH WEBEXOBJECT CLASS WebExControl ARGS "select"
+                            .:SetFixedID("tax-sim-item-filter")
+                            .:AddClass("form-select form-select-sm taxstudio-input taxstudio-item-select")
+                            .:SetAttr("aria-label", "Filtrar por item")
+                            WITH WEBEXOBJECT CLASS WebExControl ARGS "option"
+                                .:SetAttr("value", "ALL")
+                                .:SetContent("Todos os Itens")
+                            END WEBEXOBJECT
+                        END WEBEXOBJECT
+                        WITH WEBEXOBJECT CLASS WebExDiv
+                            .:AddClass("btn-group btn-group-sm")
+                            WITH WEBEXOBJECT CLASS WebExButton ARGS "Todos", "button"
+                                .:AddClass("btn btn-sm taxstudio-filter-btn active")
+                                .:SetAttr("data-tax-filter", "ALL")
+                            END WEBEXOBJECT
+                            WITH WEBEXOBJECT CLASS WebExButton ARGS "Configurador", "button"
+                                .:AddClass("btn btn-sm taxstudio-filter-btn")
+                                .:SetAttr("data-tax-filter", "CONFIGURATOR")
+                            END WEBEXOBJECT
+                            WITH WEBEXOBJECT CLASS WebExButton ARGS "Legado TES", "button"
+                                .:AddClass("btn btn-sm taxstudio-filter-btn")
+                                .:SetAttr("data-tax-filter", "LEGACY")
+                            END WEBEXOBJECT
+                        END WEBEXOBJECT
+                        WITH WEBEXOBJECT CLASS WebExButton ARGS "Relat&oacute;rio (Report)", "button"
+                            .:SetFixedID("taxstudio-btn-report-sim")
+                            .:AddClass("btn btn-sm taxstudio-btn-accent")
+                            .:SetAttr("title", "Abrir WebExReport (PDF, Excel, CSV, Markdown)")
+                        END WEBEXOBJECT
+                    END WEBEXOBJECT
+                END WEBEXOBJECT
+                WITH WEBEXOBJECT CLASS WebExDiv
+                    .:SetFixedID("tax-sim-results")
+                    .:AddClass("card-body small")
+                    .:SetContent("Execute uma simula&ccedil;&atilde;o na aba Simula&ccedil;&atilde;o para visualizar os tributos calculados aqui.")
+                END WEBEXOBJECT
+            END WEBEXOBJECT
+        END WEBEXOBJECT
+    END WEBEXOBJECT
+return(self)
+
+
+method BuildXRayPanel() class WebExTaxStudioView
+    WITH WEBEXOBJECT CLASS WebExDiv
+        .:SetFixedID("taxstudio-xray-panel")
+        .:AddClass("row g-2 d-none")
+
+        WITH WEBEXOBJECT CLASS WebExDiv
+            .:AddClass("col-12")
+            WITH WEBEXOBJECT CLASS WebExDiv
+                .:AddClass("row g-2 mb-2")
+                self:AddKpiCard("Regras F2B (Filial)", "tax-xray-kpi-rules")
+                self:AddKpiCard("Match (Disparadas)", "tax-xray-kpi-match")
+                self:AddKpiCard("No-Match (Bloqueadas)", "tax-xray-kpi-nomatch")
+                self:AddKpiCard("Parcial / Aten&ccedil;&atilde;o", "tax-xray-kpi-partial")
+            END WEBEXOBJECT
+
+            WITH WEBEXOBJECT CLASS WebExControl ARGS "section"
+                .:AddClass("card taxstudio-card")
+                WITH WEBEXOBJECT CLASS WebExDiv
+                    .:AddClass("card-header d-flex flex-wrap align-items-center justify-content-between gap-2")
+                    WITH WEBEXOBJECT CLASS WebExSpan
+                        .:SetFixedID("tax-xray-header-info")
+                        .:SetContent("Raio-X F2B &middot; Sem&aacute;foro Match / No-Match")
+                    END WEBEXOBJECT
+                    WITH WEBEXOBJECT CLASS WebExDiv
+                        .:AddClass("d-flex flex-wrap align-items-center gap-2")
+                        WITH WEBEXOBJECT CLASS WebExControl ARGS "input"
+                            .:SetFixedID("tax-xray-search")
+                            .:AddClass("form-control form-control-sm taxstudio-input taxstudio-xray-search")
+                            .:SetAttr("type", "search")
+                            .:SetAttr("placeholder", "Filtrar regra ou motivo...")
+                        END WEBEXOBJECT
+                        WITH WEBEXOBJECT CLASS WebExControl ARGS "select"
+                            .:SetFixedID("tax-xray-item-filter")
+                            .:AddClass("form-select form-select-sm taxstudio-input taxstudio-item-select")
+                            .:SetAttr("aria-label", "Filtrar Raio-X por item")
+                            WITH WEBEXOBJECT CLASS WebExControl ARGS "option"
+                                .:SetAttr("value", "ALL")
+                                .:SetContent("Todos os Itens")
+                            END WEBEXOBJECT
+                        END WEBEXOBJECT
+                        WITH WEBEXOBJECT CLASS WebExDiv
+                            .:AddClass("btn-group btn-group-sm")
+                            WITH WEBEXOBJECT CLASS WebExButton ARGS "Todas", "button"
+                                .:AddClass("btn btn-sm taxstudio-filter-btn active")
+                                .:SetAttr("data-xray-filter", "ALL")
+                            END WEBEXOBJECT
+                            WITH WEBEXOBJECT CLASS WebExButton ARGS "Match", "button"
+                                .:AddClass("btn btn-sm taxstudio-filter-btn")
+                                .:SetAttr("data-xray-filter", "MATCH")
+                            END WEBEXOBJECT
+                            WITH WEBEXOBJECT CLASS WebExButton ARGS "No-Match", "button"
+                                .:AddClass("btn btn-sm taxstudio-filter-btn")
+                                .:SetAttr("data-xray-filter", "NO_MATCH")
+                            END WEBEXOBJECT
+                            WITH WEBEXOBJECT CLASS WebExButton ARGS "Parcial", "button"
+                                .:AddClass("btn btn-sm taxstudio-filter-btn")
+                                .:SetAttr("data-xray-filter", "PARTIAL")
+                            END WEBEXOBJECT
+                        END WEBEXOBJECT
+                    END WEBEXOBJECT
+                END WEBEXOBJECT
+                WITH WEBEXOBJECT CLASS WebExDiv
+                    .:SetFixedID("tax-xray-results")
+                    .:AddClass("card-body small")
+                    .:SetContent("Execute uma simula&ccedil;&atilde;o na aba Simula&ccedil;&atilde;o para auditar todas as regras F2B (Match / No-Match).")
+                END WEBEXOBJECT
+            END WEBEXOBJECT
+        END WEBEXOBJECT
+    END WEBEXOBJECT
+return(self)
+
+method BuildComparePanel() class WebExTaxStudioView
+    WITH WEBEXOBJECT CLASS WebExDiv
+        .:SetFixedID("taxstudio-compare-panel")
+        .:AddClass("row g-2 d-none")
+
+        WITH WEBEXOBJECT CLASS WebExDiv
+            .:AddClass("col-12")
+            WITH WEBEXOBJECT CLASS WebExDiv
+                .:AddClass("row g-2 mb-2")
+                self:AddKpiCard("&Delta; Mercadoria", "tax-cmp-kpi-merch")
+                self:AddKpiCard("&Delta; Legado (TES)", "tax-cmp-kpi-legacy")
+                self:AddKpiCard("&Delta; Configurador (F2B)", "tax-cmp-kpi-conf")
+                self:AddKpiCard("&Delta; Carga Efetiva", "tax-cmp-kpi-rate")
+            END WEBEXOBJECT
+
+            WITH WEBEXOBJECT CLASS WebExControl ARGS "section"
+                .:AddClass("card taxstudio-card")
+                WITH WEBEXOBJECT CLASS WebExDiv
+                    .:AddClass("card-header d-flex flex-wrap align-items-center justify-content-between gap-2")
+                    WITH WEBEXOBJECT CLASS WebExSpan
+                        .:SetContent("Comparador Diff &middot; Cen&aacute;rio A (Base) vs. Cen&aacute;rio B (Comparado)")
+                    END WEBEXOBJECT
+                    WITH WEBEXOBJECT CLASS WebExDiv
+                        .:AddClass("d-flex flex-wrap align-items-center gap-2")
+                        WITH WEBEXOBJECT CLASS WebExControl ARGS "select"
+                            .:SetFixedID("tax-cmp-sel-a")
+                            .:AddClass("form-select form-select-sm taxstudio-input taxstudio-cmp-select")
+                            .:SetAttr("aria-label", "Cenario A")
+                            WITH WEBEXOBJECT CLASS WebExControl ARGS "option"
+                                .:SetAttr("value", "")
+                                .:SetContent("Cen&aacute;rio A (Base)")
+                            END WEBEXOBJECT
+                        END WEBEXOBJECT
+                        WITH WEBEXOBJECT CLASS WebExControl ARGS "select"
+                            .:SetFixedID("tax-cmp-sel-b")
+                            .:AddClass("form-select form-select-sm taxstudio-input taxstudio-cmp-select")
+                            .:SetAttr("aria-label", "Cenario B")
+                            WITH WEBEXOBJECT CLASS WebExControl ARGS "option"
+                                .:SetAttr("value", "")
+                                .:SetContent("Cen&aacute;rio B (Comparado)")
+                            END WEBEXOBJECT
+                        END WEBEXOBJECT
+                        WITH WEBEXOBJECT CLASS WebExDiv
+                            .:AddClass("btn-group btn-group-sm")
+                            WITH WEBEXOBJECT CLASS WebExButton ARGS "Todos", "button"
+                                .:AddClass("btn btn-sm taxstudio-filter-btn active")
+                                .:SetAttr("data-cmp-filter", "ALL")
+                            END WEBEXOBJECT
+                            WITH WEBEXOBJECT CLASS WebExButton ARGS "Alterados", "button"
+                                .:AddClass("btn btn-sm taxstudio-filter-btn")
+                                .:SetAttr("data-cmp-filter", "CHANGED")
+                            END WEBEXOBJECT
+                            WITH WEBEXOBJECT CLASS WebExButton ARGS "Novos", "button"
+                                .:AddClass("btn btn-sm taxstudio-filter-btn")
+                                .:SetAttr("data-cmp-filter", "ADDED")
+                            END WEBEXOBJECT
+                            WITH WEBEXOBJECT CLASS WebExButton ARGS "Removidos", "button"
+                                .:AddClass("btn btn-sm taxstudio-filter-btn")
+                                .:SetAttr("data-cmp-filter", "REMOVED")
+                            END WEBEXOBJECT
+                        END WEBEXOBJECT
+                        WITH WEBEXOBJECT CLASS WebExButton ARGS "Copiar Diff (MD)", "button"
+                            .:SetFixedID("taxstudio-btn-copy-diff")
+                            .:AddClass("btn btn-sm taxstudio-filter-btn")
+                        END WEBEXOBJECT
+                        WITH WEBEXOBJECT CLASS WebExButton ARGS "Relat&oacute;rio (Report)", "button"
+                            .:SetFixedID("taxstudio-btn-report-diff")
+                            .:AddClass("btn btn-sm taxstudio-btn-accent")
+                            .:SetAttr("title", "Abrir WebExReport (PDF, Excel, CSV, Markdown)")
+                        END WEBEXOBJECT
+                    END WEBEXOBJECT
+                END WEBEXOBJECT
+                WITH WEBEXOBJECT CLASS WebExDiv
+                    .:SetFixedID("tax-cmp-results")
+                    .:AddClass("card-body small")
+                    .:SetContent("Execute ao menos duas simula&ccedil;&otilde;es na aba Simula&ccedil;&atilde;o (ex.: trocando TES, CFOP, UF ou Devolu&ccedil;&atilde;o) para comparar os cen&aacute;rios lado a lado aqui.")
+                END WEBEXOBJECT
+            END WEBEXOBJECT
+        END WEBEXOBJECT
+    END WEBEXOBJECT
+return(self)
+
+method AddNavTab(cTabKey, cLabel, lActive, lDisabled) class WebExTaxStudioView
+    local cCls as character
+
+    paramtype 1 var cTabKey   as character
+    paramtype 2 var cLabel    as character
+    paramtype 3 var lActive   as logical optional default .F.
+    paramtype 4 var lDisabled as logical optional default .F.
+
+    cCls := "nav-link taxstudio-tab-btn"
+    if (lActive)
+        cCls += " active"
+    elseif (lDisabled)
+        cCls += " disabled"
+    endif
+
+    WITH WEBEXOBJECT CLASS WebExControl ARGS "li"
+        .:AddClass("nav-item")
+        WITH WEBEXOBJECT CLASS WebExButton ARGS cLabel, "button"
+            .:AddClass(cCls)
+            .:SetAttr("data-tab", cTabKey)
+            if (lDisabled)
+                .:SetAttr("disabled", "disabled")
+            endif
+        END WEBEXOBJECT
+    END WEBEXOBJECT
+return(self)
+
+method AddDiagCard(cTitle, cBodyID, cInitialText) class WebExTaxStudioView
+    paramtype 1 var cTitle       as character
+    paramtype 2 var cBodyID      as character
+    paramtype 3 var cInitialText as character optional default ""
+
+    WITH WEBEXOBJECT CLASS WebExDiv
+        .:AddClass("col-12 col-xl-4")
+        WITH WEBEXOBJECT CLASS WebExControl ARGS "section"
+            .:AddClass("card taxstudio-card h-100")
+            WITH WEBEXOBJECT CLASS WebExDiv
+                .:AddClass("card-header")
+                .:SetContent(cTitle)
+            END WEBEXOBJECT
+            WITH WEBEXOBJECT CLASS WebExDiv
+                .:SetFixedID(cBodyID)
+                .:AddClass("card-body small")
+                .:SetContent(cInitialText)
+            END WEBEXOBJECT
+        END WEBEXOBJECT
+    END WEBEXOBJECT
+return(self)
+
+method AddKpiCard(cTitle, cValueID) class WebExTaxStudioView
+    paramtype 1 var cTitle   as character
+    paramtype 2 var cValueID as character
+
+    WITH WEBEXOBJECT CLASS WebExDiv
+        .:AddClass("col-6 col-md-3")
+        WITH WEBEXOBJECT CLASS WebExControl ARGS "section"
+            .:AddClass("card taxstudio-card taxstudio-kpi")
+            WITH WEBEXOBJECT CLASS WebExDiv
+                .:AddClass("card-body py-2 px-2")
+                WITH WEBEXOBJECT CLASS WebExDiv
+                    .:AddClass("taxstudio-subtitle small")
+                    .:SetContent(cTitle)
+                END WEBEXOBJECT
+                WITH WEBEXOBJECT CLASS WebExDiv
+                    .:SetFixedID(cValueID)
+                    .:AddClass("h6 mb-0 taxstudio-kpi-val")
+                    .:SetContent("-")
+                END WEBEXOBJECT
+            END WEBEXOBJECT
+        END WEBEXOBJECT
+    END WEBEXOBJECT
+return(self)
+
+method Clean() class WebExTaxStudioView
+    if (ValType(::oFormView) == "O")
+        ::oFormView:Clean()
+        FreeObj(@::oFormView)
+    endif
+    if (ValType(::oItemsGrid) == "O")
+        ::oItemsGrid:Clean()
+        FreeObj(@::oItemsGrid)
+    endif
+    if (ValType(::oBranchTree) == "O")
+        ::oBranchTree:Clean()
+        FreeObj(@::oBranchTree)
+    endif
+    if (ValType(::oController) == "O")
+        ::oController:Clean()
+        FreeObj(@::oController)
+    endif
+    _Super:Clean()
+return(NIL)

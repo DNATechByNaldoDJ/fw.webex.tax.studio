@@ -3,10 +3,6 @@
 
 namespace FWWebEx.TaxStudio
 
-/*
-    WebExTaxStudioHealth
-    Diagnostico Read-Only do ambiente Protheus, tabelas fiscais e motor MATXFIS.
-*/
 class WebExTaxStudioHealth
 
     public method New() as object
@@ -17,10 +13,10 @@ class WebExTaxStudioHealth
 
 endclass
 
-method New() as object class WebExTaxStudioHealth
-return self
+method New() class WebExTaxStudioHealth
+return(self)
 
-method Check() as json class WebExTaxStudioHealth
+method Check() class WebExTaxStudioHealth
 
     local aFunctions as array
     local aTables    as array
@@ -74,9 +70,9 @@ method Check() as json class WebExTaxStudioHealth
     jResp["fiscalTables"]    := aTables
     jResp["fiscalFunctions"] := aFunctions
 
-return jResp
+return(jResp)
 
-method CheckTables() as array class WebExTaxStudioHealth
+method CheckTables() class WebExTaxStudioHealth
 
     local aCatalog as array
     local aResult  as array
@@ -119,9 +115,9 @@ method CheckTables() as array class WebExTaxStudioHealth
 
     FWFreeArray(@aCatalog)
 
-return aResult
+return(aResult)
 
-method CheckFunctions() as array class WebExTaxStudioHealth
+method CheckFunctions() class WebExTaxStudioHealth
 
     local aNames  as array
     local aResult as array
@@ -131,13 +127,7 @@ method CheckFunctions() as array class WebExTaxStudioHealth
     local nI      as numeric
 
     aResult := {}
-    aNames  := { ;
-        "MaFisIni", ;
-        "MaFisAdd", ;
-        "MaFisAlt", ;
-        "MaFisRet", ;
-        "MaFisEnd" ;
-    }
+    aNames  := { "MaFisIni", "MaFisAdd", "MaFisAlt", "MaFisRet", "MaFisEnd", "SaveInter", "RestInter" }
 
     for nI := 1 to Len(aNames)
         cFunc  := aNames[nI]
@@ -152,4 +142,4 @@ method CheckFunctions() as array class WebExTaxStudioHealth
 
     FWFreeArray(@aNames)
 
-return aResult
+return(aResult)

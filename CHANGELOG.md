@@ -7,5 +7,100 @@ O formato segue a recomendação de [Keep a Changelog](https://keepachangelog.co
 ## [Unreleased]
 
 ### Added
-- Estrutura inicial do repositório standalone `fw.webex.taxstudio`.
-- Documentação base: `README.md`, `VISION.md`, `ROADMAP.md`, `LICENSE`, `.gitignore` e `.editorconfig`.
+- Bootstrap da Fase 0 no padrão `fw.webex`: `fw.webex.tax.studio.th`, `WebExTaxStudioApp`, `WebExTaxStudioControl`, `WebExTaxStudioDispatcher`, `WebExTaxStudioHealth`, assets multi-tema em `src/resource/` e suíte `tests/tax-studio-runtime.test.mjs`.
+
+### Fixed
+- Alinhamento com o contrato real do `fw.webex` (`WebExControl` + `GetResourceContent()`, `BEGIN FWWEBEX ... WebExPage`, `WebExAppRunner():Run()` e eventos em maiúsculo para `WebExCustomDispatcher`), eliminando o erro `Cannot find method FWWEBEX.WEBEXPAGE:ADDSTYLE`.
+- Removida repetição de tipo (`as <tipo>`) nas linhas de implementação `method ... class` / `static method ... class` em todos os fontes `.tlpp` (com `paramtype` nos métodos, seguindo o padrão estrito do `fw.webex`).
+- Refatorado `WebExTaxStudioControl` para composição 100% nativa via DSL `WITH WEBEXOBJECT ... END WEBEXOBJECT` (`WebExStyle`, `WebExScript`, `WebExDiv`, `WebExH5`, `WebExSpan`, `WebExButton`, `WebExControl`), eliminando HTML manual no backend TL++.
+
+### Added (Fase 1 — `v0.1.0-alpha.1`)
+- Motor `WebExTaxDryRunEngine` (`src/fw.webex.tax.studio/engine/fw.webex.tax.studio.dryrun.tlpp`) executando `MaFisIni` / `MaFisAdd` / `MaFisRet` (`IT_TRIBGEN` + tributos clássicos) / `MaFisEnd` 100% em memória com isolamento obrigatório de `GetArea()`, `cFilAnt`, `dDataBase` e teardown garantido em `finally`.
+- Ação `simulate` conectada ao `WebExTaxStudioDispatcher`.
+- Aba **Playground Dry-Run (Fase 1)** ativada em `WebExTaxStudioControl` via DSL `WITH WEBEXOBJECT`, com formulário de simulação, KPIs (Mercadoria, Legado TES, Configurador F2B, Carga Efetiva %), tabela de tributos com filtro por origem e polimento visual das abas inativas no tema dark.
+- Novos testes automatizados em `tests/tax-studio-runtime.test.mjs` cobrindo `simulate`, filtro por origem e escaping XSS.
+
+### Added (Fase 1.1 — `v0.1.0-alpha.2` · Consultas F3 `WebExLookup`)
+- Integrado `WebExLookup` (`src/fw.webex.tax.studio/engine/fw.webex.tax.studio.lookups.tlpp`) no padrão do Example 071 do `fw.webex`, trazendo Consultas Padrão F3 reais via `TCSQLToArr` para **Clientes (`SA1`)**, **Fornecedores (`SA2`)**, **Produtos (`SB1`)** e **TES (`SF4`)**.
+- Botões **F3** e atalho de teclado `F3` adicionados nos campos Participante, Produto e TES no Playground Dry-Run, com preenchimento automático (`fillMap`) de **Loja** (`A1_LOJA`/`A2_LOJA`) e **Preço Unitário** (`B1_PRV1`), além de alternância automática entre `TAX_SA1` (Saída) e `TAX_SA2` (Entrada).
+- Corrigida declaração `static method` (removido `private` inválido em TL++) em `fw.webex.tax.studio.lookups.tlpp`, adicionado guardrail em `tests/tax-studio-runtime.test.mjs`, registrada regra **FWWebEx-First** em `AGENTS.md`/`AGENTS.pt-BR.md` e ajustado binding de troca `TAX_SA1`/`TAX_SA2` no `boot()` do JS.
+
+### Added (Fase 1.2 — `v0.1.0-alpha.3` · Conceito de Filiais SM0)
+- Integrada árvore hierárquica de **Filiais (SM0)** via `WebExBranchHelper():BuildBranchTree()` (`fw.webex.totvs.feature.branch.helper.tlpp`), espelhando o padrão do Example 071 do `fw.webex` com painel lateral recolhível (**Ocultar/Mostrar Filiais**) e badge **Filial Ativa**.
+- Troca segura de filial corrente (`cFilAnt` + `SM0`) ao selecionar qualquer filial autorizada na árvore, recarregando automaticamente as Consultas F3 (`WebExTaxStudioLookups():ReloadAll()`) e o Diagnóstico (`health`) para a filial selecionada.
+- Restauração automática da filial original (`WebExBranchHelper():ChangeFilAnt(cOrigFil, .F.)`) ao encerrar o `WebExTaxStudioApp:Run()`.
+- Corrigido erro `ERRO MATXFIS - Referencia de imposto invalida : IT_BASECMP` em `WebExTaxDryRunEngine:ExtractLegacyTaxes()`, substituindo por leitura segura de `IT_DIFAL` (padrão P12).
+- Integrada a **Central de Mensagens** nativa do `FWWebEx` (`FWWebEx.MessageCenter` / `fw.webex.form.view.js`, mesmo padrão do `WebExDBStudio`) com botão de sino + contador no cabeçalho e registro automático de eventos de ambiente, troca de filial, simulações e erros.
+
+### Changed (Fase 1.3 — `v0.1.0-alpha.4` · Padrão `WebExFormView` do Example 071)
+- Refatorado o formulário do **Playground Dry-Run** para usar **`WebExFormView` + `WebExFormViewStruct`** nativo do `fw.webex` (padrão Example 071), com grupos recolhíveis, combos (`Operação S/E` e `Tipo Participante`), máscaras (`Picture` SX3 via `GetSX3Cache`), lupa **F3** nativa e checkmarks de validação.
+- Adicionados gatilhos server-side via `SetFieldValid`: ao alterar **Cliente/Fornecedor (`T_PART`)**, preenche automaticamente **Loja (`T_LOJA`)**, **Tipo (`T_TIPOCLI`)** e **Razão Social (`T_PARTNOM`)**; ao alterar **Produto (`T_PROD`)**, preenche **Valor Unitário (`T_PRCVEN`)**; e **TES (`T_TES`)** valida diretamente na `SF4`.
+- Botão **Confirmar** do `WebExFormView` conectado ao `OnFormCommit()` executando `WebExTaxDryRunEngine:Simulate()` e atualizando automaticamente KPIs, tabela de tributos e Central de Mensagens.
+
+### Fixed & Changed (Fase 1.4 — `v0.1.0-alpha.5` · Correção Motor Fiscal + Abas Parâmetros/Cálculos)
+- **Motor Fiscal (`WebExTaxDryRunEngine`):**
+  - Habilitado explicitamente o **parâmetro 33 (`lTribGen := .T.`)** no `MaFisIni()` para ativar o cálculo do **Configurador de Tributos (`FISA170` / `IT_TRIBGEN`)**.
+  - Corrigida inicialização para **Entrada (`E`)** usando `MaFisRelImp("MT100", {"SF1", "SD1"})` + `"MATA103"` (mantendo `MaFisRelImp("MTR700", {"SC5", "SC6"})` + `"MATA410"` para **Saída `S`**).
+  - Leitura oficial dos tributos do Configurador via `MaFisRet(nItem, "IT_TRIBGEN", { cCode, "TG_IT_BASE" | "TG_IT_ALIQUOTA" | "TG_IT_VALOR" })` com fallback posicional.
+  - Corrigido `SafeNum()` para máscaras `@E 999,999.99` (`"1.000,00"`) e `ParseDate()` para datas `DD/MM/YYYY` e `YYYY-MM-DD` vindas do `WebExFormView`.
+- **Layout em abas (zero rolagem):** separados **Parâmetros (Simulação)** e **Cálculos (Resultado)** em abas dedicadas com contador de tributos e troca automática para a aba **Cálculos** ao concluir a simulação.
+- Adicionada proteção `SaveInter()` ... `RestInter()` e `MaFisSave()` ... `MaFisRestore()` (quando houver contexto `MATXFIS` ativo) no `WebExTaxDryRunEngine:Simulate()`, com teardown garantido em `finally`, e checagem de `SaveInter`/`RestInter` no painel de Diagnóstico (`health`).
+
+### Changed (Fase 1.5 — `v0.1.0-alpha.6` · Grid Multi-Itens `WebExBrowse` + UI Limpa)
+- Substituído o bloco de produto único por uma **Grid Editável de Itens (`WebExBrowse` + `oFormView:AddGrid()`)** no padrão do Example 071 (`MATA410`/`MATA103`), suportando múltiplos produtos/itens por simulação com F3 inline (`TAX_SB1` e `TAX_SF4`), botão **+ Novo Item**, ação **Remover Linha** e recálculo automático de `Vlr. Total`.
+- Mantido valor unitário padrão (`1000,00`) quando `SB1->B1_PRV1 == 0`, evitando zerar a mercadoria ao selecionar produtos sem preço de venda cadastrado.
+- Removidos os sufixos `(Fase 0)`, `(Simulação)`, `(Fase 2)` e `(Fase 4)` das abas, deixando a navegação limpa: **Diagnóstico**, **Simulação**, **Cálculos**, **Raio-X F2B** e **Comparador**.
+
+### Added (Memória de Cálculo — `v0.1.0-alpha.7`)
+- Criado `WebExTaxFormulaInspector` (`src/fw.webex.tax.studio/engine/fw.webex.tax.studio.formula.tlpp`) lendo *Read-Only* `F2B`, `F27`, `F28`, `CIN` e `SF4` para gerar rastreabilidade, fórmula simbólica, fórmula resolvida e passo a passo de cada tributo calculado.
+- Integrado o bloco `memory` no retorno de `WebExTaxDryRunEngine:Simulate()` (tanto para Configurador quanto para Legado TES) e preenchimento automático da descrição real da regra (`F2B_DESC`).
+- Adicionado botão **Memória** em cada linha da tabela de **Cálculos**, abrindo modal detalhado com chaves de auditoria, fórmula simbólica vs. resolvida, tabela de etapas e botão **Copiar Evidência (Markdown)**.
+
+### Added (Rastreabilidade Produto × Tributo — `v0.1.0-alpha.8`)
+- **Matriz Produto × Origem (Resumo por Item):** novo painel no topo da aba **Cálculos** mostrando cada item simulado (`Item`, `Produto / Descrição / NCM`, `TES`, `Mercadoria`, regras do **Configurador F2B**, tributos do **Legado TES**, indicador de motor `Somente F2B` / `Somente TES` / `F2B + TES` / `Sem Tributos`, carga efetiva do item e botão **Filtrar**).
+- **Tabela de Tributos detalhada:** nova coluna **Item / Produto / TES / NCM** em cada linha + seletor de filtro por item (`Todos os Itens`) combinado aos filtros de origem.
+- **Memória de Cálculo enriquecida (`WebExTaxFormulaInspector`):** leitura *Read-Only* dos perfis da `F2B` (`F20` Origem/Destino, `F21` Participante, `F22` Produto, `F23` Operação e vigência), flags da `SF4` (`F4_ICM`, `F4_IPI`, `F4_ISS`, `F4_PISCOF`, `F4_SITTRIB`), `NCM` (`B1_POSIPI`) e bloco **Diagnóstico & Rastreabilidade** exibido no modal e exportado no Markdown.
+
+### Added (CFOP na Grid + Tipo de Documento / Devolução — `v0.1.0-alpha.9`)
+- **Coluna `CFOP` (`IT_CFOP`) na Grid de Itens:** preenchida automaticamente via `SF4->F4_CF` ao informar a TES, mantendo edição inline para *override* direto no motor via `MaFisAlt("IT_CF", cCFOP, nItem)` (impactando `MATXFIS` e Perfil de Operação `F23` do Configurador) e exibida na Matriz por Produto, Tabela de Tributos e Memória de Cálculo.
+- **Tipo de Documento (`T_TIPONF`: `N` Normal / `D` Devolução / `B` Beneficiamento):** repassado como 4º parâmetro da `MaFisIni()`, invertendo automaticamente o participante (**Cliente `SA1` ↔ Fornecedor `SA2`**) tanto no motor (`WebExTaxDryRunEngine`), quanto na validação (`ValParticipant`) e na Consulta F3 (`TAX_SA1` ↔ `TAX_SA2`).
+
+### Refactored (Arquitetura MVC — `v0.1.0-alpha.10`)
+- Refatorado `fw.webex.tax.studio` para o paradigma **MVC leve em TL++** (mesmo padrão dos jogos do `FWWebEx`), separando claramente:
+  - **`model/` (`WebExTaxStudioModel`):** estado em memória da simulação (`aItemsBuf`, histórico `aSnapshots` para o futuro Comparador Diff), regra `UseSupplier`, validações `SA1`/`SA2`/`SB1`/`SF4` e orquestração da chamada ao `WebExTaxDryRunEngine`.
+  - **`view/` (`WebExTaxStudioView`):** composição 100% visual via DSL `WITH WEBEXOBJECT` (`WebExFormView`, `WebExBrowse`, árvore `SM0`, abas, KPIs, Matriz Produto × Origem e Modal de Memória), sem nenhum `dbSeek`, `dbSelectArea` ou `MaFisIni`.
+  - **`controller/` (`WebExTaxStudioController`):** mediação de eventos entre View, Model e Consultas F3 (`WebExTaxStudioLookups`).
+  - **`core/` (`WebExTaxStudioApp`):** bootstrap enxuto sobre `WebExAppRunner():Run()`.
+- Adicionado guardrail arquitetural em `tests/tax-studio-runtime.test.mjs` garantindo o isolamento da camada `view/`.
+
+### Added (Fase 2 · Raio-X F2B — `v0.1.0-alpha.11`)
+- Criado `WebExTaxMatchAuditor` (`src/fw.webex.tax.studio/engine/fw.webex.tax.studio.auditor.tlpp`), auditor 100% *Read-Only* que percorre as regras da `F2B` na filial ativa e avalia os 5 portões de elegibilidade (**Vigência**, **UF Origem/Destino `F21`**, **Participante `F22`**, **Produto `F24`** e **Operação/CFOP `F23`**) para cada item simulado.
+- Integrado o retorno `xray` automaticamente em `WebExTaxDryRunEngine:Simulate()` e conectada a ação `explain` no `WebExTaxStudioDispatcher`.
+- Ativada a aba **Raio-X F2B** em `WebExTaxStudioView` com 4 KPIs (**Regras F2B**, **Match**, **No-Match**, **Parcial**), busca textual, filtro por item, filtro por semáforo (**Todas / Match / No-Match / Parcial**) e atalho **Raio-X** direto em cada linha da Matriz Produto × Origem.
+- Mantida a correção de *closure* (`local oCtrl := ::oController`) em `WebExTaxStudioView` e adicionados testes automatizados em `tests/tax-studio-runtime.test.mjs`.
+
+### Added (Fase 4 · Comparador Diff + Grade Opcional + Navegação por Célula — `v0.1.0-alpha.12`)
+- **Grade opcional nas tabelas (`Grade: On/Off`):** botão no cabeçalho que ativa/desativa linhas divisórias verticais em todas as tabelas (`.taxstudio-table`) com persistência em `localStorage`.
+- **Navegação por célula (padrão Example 071 / DBStudio):** clique e navegação por teclado (`↑` `↓` `←` `→`, `Home`, `End`) em todas as tabelas, `Ctrl+C` copiando a célula focada para a área de transferência e `Enter` acionando a ação contextual da linha (**Memória** ou **Raio-X**).
+- **Comparador Diff (`WebExTaxComparator` + Aba `Comparador`):**
+  - Criado `src/fw.webex.tax.studio/engine/fw.webex.tax.studio.comparator.tlpp` e conectada a ação `compare` no `WebExTaxStudioDispatcher`.
+  - Ativada a aba **Comparador** em `WebExTaxStudioView` com 4 KPIs de variação (`Δ Mercadoria`, `Δ Legado TES`, `Δ Configurador F2B`, `Δ Carga Efetiva`), seletores **Cenário A (Base)** vs. **Cenário B (Comparado)** alimentados automaticamente pelo histórico de simulações da sessão, filtro por status (**Todos / Alterados / Novos / Removidos**) e botão **Copiar Diff (MD)**.
+
+### Added (Overrides em Memória + Árvore CIN & Efeito Cascata — `v0.1.0-alpha.13`)
+- **Override de NCM em memória (`T_NCMOVER`):** adicionado campo `Override NCM` ao lado de `Override UF` e `Tipo Doc.` (`N`/`D`/`B`), aplicando em memória (`IT_NCM` + rastreabilidade) sem gravar na `SB1`.
+- **Árvore de Fórmulas (`CIN` / `F27` / `F28`) e Efeito Cascata:** `WebExTaxFormulaInspector` agora devolve `formulaTree` e `cascade`, exibidos no modal de Memória de Cálculo com alerta visual quando há variação de base / efeito cascata.
+
+### Added (Simulação Dinâmica: Por Regra F2B & Lote Multi-Produto — `v0.1.0-alpha.16`)
+- **Gerador Dinâmico na aba Simulação (`WebExTaxScenarioBuilder` + ação `seed`):**
+  - **1) Simular a partir de Regra `F2B` (`TAX_F2B` F3):** ao selecionar uma regra da `F2B`, lê os perfis vinculados (`F21`–`F24`), preenche automaticamente um participante compatível (`SA1`/`SA2`) e permite escolher entre **Produto Vinculado (Match `F24`)**, **Produto Não Vinculado (No-Match)** ou um **Produto Específico (`TAX_SB1`)**, disparando o cálculo e o **Raio-X F2B** em um clique.
+  - **2) Simulação em Lote Multi-Produto:** permite informar múltiplos produtos separados por vírgula com **TES (`TAX_SF4`)** e **CFOP** opcionais, simulando todos os itens contra o participante ativo e consolidando na **Matriz Produto × Origem** e no **Raio-X F2B**.
+- **Merge preservado:** mantidos 100% dos recursos anteriores (**Raio-X F2B**, **Comparador Diff**, **Grade: On/Off**, **Navegação por célula**, **Overrides UF/NCM/Tipo Doc.**, **Árvore CIN / Efeito Cascata** e sub-abas **Cabecalho / Itens**).
+
+### Fixed & Docs (Aderência 100% FWWebEx-First & Guardrails — `v0.1.0-alpha.16+`)
+- **Aderência total ao contrato do `FWWebEx`:**
+  - `WebExTaxStudioView`: assets CSS/JS migrados para carregamento nativo via `GetRequiredResources()` (removidos `SetCSS`/`SetJS` inline e `GetResourceContent()` manual).
+  - `WebExTaxStudioDispatcher`: respostas JSON padronizadas via `WebExBrowseDispatcher():EncodeResponse(jResp)` e limpeza explícita `FreeObj(@oErr)` nos blocos `catch`.
+  - `WebExTaxDryRunEngine` e `WebExTaxStudioLookups`: adição de `FreeObj(@oErr)` em todos os `catch` e conformidade estrita com 7-bit ASCII.
+  - `fw.webex.tax.studio.js` / `fw.webex.tax.studio.css`: delegação do escaping HTML para `FWWebEx.Safe.escapeHtml`, conformidade 100% ASCII 7-bit e reforço da suíte `tests/tax-studio-runtime.test.mjs` (**15/15 PASSED**).
+- **Documentação atualizada (`AGENTS.md`, `AGENTS.pt-BR.md`, `README.md`, `docs/CONTRATO-PAYLOADS.md`):**
+  - Formalizadas as regras obrigatórias de compilação no mesmo RPO (`FWWebEx >= v21.3.1` + `fw.webex.totvs.feature.app.runner.tlpp` antes do satélite), ordem de `namespace`/`using namespace` antes de `#include`, `GetRequiredResources()`, `WebExBrowseDispatcher():EncodeResponse()`, `FreeObj(@oErr)`, `FWWebEx.Safe.escapeHtml`, ASCII 7-bit em `src/resource/` e ação `seed` no contrato de payloads.

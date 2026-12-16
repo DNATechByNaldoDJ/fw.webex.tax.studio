@@ -1,0 +1,190 @@
+#include "fw.webex.th"
+#include "fw.webex.totvs.features.th"
+#include "fw.webex.tax.studio.th"
+
+namespace FWWebEx.TaxStudio
+
+using namespace FWWebEx
+using namespace FWWebEx.Tools
+
+/*
+    WebExTaxStudioController (Camada Controller - MVC)
+    Orquestra a comunicacao entre a View (WebExTaxStudioView), o Model
+    (WebExTaxStudioModel) e os servicos de Consulta F3 (WebExTaxStudioLookups).
+*/
+class WebExTaxStudioController
+
+    private data aLookups as array
+    private data oModel   as object
+    private data oView    as object
+
+    public method New() as object
+    public method GetModel() as object
+    public method GetView() as object
+    public method GetLookups() as array
+    public method OnBranchChange(cFil as character, jNode as json) as logical
+    public method OnValidateParticipant(oFV as object, xVal as variant) as json
+    public method OnGridCellEdit(cItem as character, cField as character, xVal as variant) as json
+    public method OnGridAddItem() as json
+    public method OnGridRemoveItem(cItem as character) as json
+    public method OnFormCommit(oFV as object, jVals as json, nOp as numeric) as json
+    public method OnBuildFromRule(oFV as object, jParams as json) as json
+    public method OnLoadBatchProducts(jParams as json) as json
+    public method Clean() as variant
+
+endclass
+
+method New() class WebExTaxStudioController
+    ::oModel   := WebExTaxStudioModel():New()
+    ::aLookups := WebExTaxStudioLookups():CreateAll()
+    ::oView    := WebExTaxStudioView():New(self)
+return(self)
+
+method GetModel() class WebExTaxStudioController
+return(::oModel)
+
+method GetView() class WebExTaxStudioController
+return(::oView)
+
+method GetLookups() class WebExTaxStudioController
+return(::aLookups)
+
+method OnBranchChange(cFil, jNode) class WebExTaxStudioController
+    paramtype 1 var cFil  as character optional default ""
+    paramtype 2 var jNode as json      optional
+
+    if (!Empty(cFil) .and. AllTrim(cFil) != "*")
+        WebExTaxStudioLookups():ReloadAll(::aLookups)
+    endif
+return(.T.)
+
+method OnValidateParticipant(oFV, xVal) class WebExTaxStudioController
+    local cCode    as character
+    local cDocType as character
+    local cOpType  as character
+    local jCur     as json
+
+    paramtype 1 var oFV as object
+
+    cCode    := AllTrim(cValToChar(xVal))
+    cOpType  := "S"
+    cDocType := "N"
+    jCur     := oFV:GetValues()
+
+    if (ValType(jCur) == "J")
+        if (jCur:HasProperty("T_OPTYPE"))
+            cOpType := Upper(AllTrim(cValToChar(jCur["T_OPTYPE"])))
+        endif
+        if (jCur:HasProperty("T_TIPONF"))
+            cDocType := Upper(AllTrim(cValToChar(jCur["T_TIPONF"])))
+        endif
+    endif
+return(::oModel:ValidateParticipant(cCode, cOpType, cDocType))
+
+method OnGridCellEdit(cItem, cField, xVal) class WebExTaxStudioController
+    local jRes as json
+
+    paramtype 1 var cItem  as character
+    paramtype 2 var cField as character
+
+    jRes := ::oModel:EditItemCell(cItem, cField, xVal)
+    if (ValType(jRes) == "J" .and. jRes["ok"] .and. ValType(::oView) == "O")
+        ::oView:RefreshItemsGrid(::oModel:GetItems())
+    endif
+return(jRes)
+
+method OnGridAddItem() class WebExTaxStudioController
+    local jRes as json
+
+    jRes := ::oModel:AddItem()
+    if (ValType(jRes) == "J" .and. jRes["ok"] .and. ValType(::oView) == "O")
+        ::oView:RefreshItemsGrid(::oModel:GetItems())
+    endif
+return(jRes)
+
+method OnGridRemoveItem(cItem) class WebExTaxStudioController
+    local jRes as json
+
+    paramtype 1 var cItem as character
+
+    jRes := ::oModel:RemoveItem(cItem)
+    if (ValType(jRes) == "J" .and. jRes["ok"] .and. ValType(::oView) == "O")
+        ::oView:RefreshItemsGrid(::oModel:GetItems())
+    endif
+return(jRes)
+
+method OnFormCommit(oFV, jVals, nOp) class WebExTaxStudioController
+    paramtype 1 var oFV   as object
+    paramtype 2 var jVals as json
+    paramtype 3 var nOp   as numeric optional default 3
+return(::oModel:RunSimulation(jVals))
+
+
+method OnBuildFromRule(oFV, jParams) class WebExTaxStudioController
+    local cCustomProd as character
+    local cDocType    as character
+    local cOpType     as character
+    local cProdMode   as character
+    local cRuleCode   as character
+    local jRes        as json
+
+    paramtype 1 var oFV     as object optional
+    paramtype 2 var jParams as json   optional
+
+    cRuleCode   := iif(ValType(jParams) == "J" .and. jParams:HasProperty("ruleCode"), AllTrim(cValToChar(jParams["ruleCode"])), "")
+    cProdMode   := iif(ValType(jParams) == "J" .and. jParams:HasProperty("productMode"), AllTrim(cValToChar(jParams["productMode"])), "LINKED")
+    cCustomProd := iif(ValType(jParams) == "J" .and. jParams:HasProperty("customProduct"), AllTrim(cValToChar(jParams["customProduct"])), "")
+    cOpType     := iif(ValType(jParams) == "J" .and. jParams:HasProperty("operationType"), AllTrim(cValToChar(jParams["operationType"])), "E")
+    cDocType    := iif(ValType(jParams) == "J" .and. jParams:HasProperty("docType"), AllTrim(cValToChar(jParams["docType"])), "N")
+
+    jRes := ::oModel:ApplyRuleScenario(cRuleCode, cProdMode, cCustomProd, cOpType, cDocType)
+    if (ValType(jRes) == "J" .and. jRes["ok"] .and. ValType(::oView) == "O")
+        ::oView:RefreshItemsGrid(::oModel:GetItems())
+        if (ValType(oFV) == "O" .and. jRes:HasProperty("values") .and. ValType(jRes["values"]) == "J")
+            oFV:SetValues(jRes["values"])
+        endif
+    endif
+return(jRes)
+
+method OnLoadBatchProducts(jParams) class WebExTaxStudioController
+    local cCFOP     as character
+    local cProdList as character
+    local cTES      as character
+    local jRes      as json
+    local nPrice    as numeric
+    local nQty      as numeric
+
+    paramtype 1 var jParams as json optional
+
+    cProdList := iif(ValType(jParams) == "J" .and. jParams:HasProperty("products"), AllTrim(cValToChar(jParams["products"])), "")
+    cTES      := iif(ValType(jParams) == "J" .and. jParams:HasProperty("tes"), AllTrim(cValToChar(jParams["tes"])), "")
+    cCFOP     := iif(ValType(jParams) == "J" .and. jParams:HasProperty("cfop"), AllTrim(cValToChar(jParams["cfop"])), "")
+    nQty      := iif(ValType(jParams) == "J" .and. jParams:HasProperty("quantity"), Val(cValToChar(jParams["quantity"])), 1)
+    nPrice    := iif(ValType(jParams) == "J" .and. jParams:HasProperty("unitPrice"), Val(cValToChar(jParams["unitPrice"])), 0)
+
+    jRes := ::oModel:ApplyBatchProducts(cProdList, cTES, cCFOP, nQty, nPrice)
+    if (ValType(jRes) == "J" .and. jRes["ok"] .and. ValType(::oView) == "O")
+        ::oView:RefreshItemsGrid(::oModel:GetItems())
+    endif
+return(jRes)
+
+method Clean() class WebExTaxStudioController
+    local nI   as numeric
+    local oLkp as object
+
+    if (ValType(::aLookups) == "A")
+        for nI := 1 to Len(::aLookups)
+            oLkp := ::aLookups[nI]
+            if (ValType(oLkp) == "O")
+                oLkp:Clean()
+                FreeObj(@oLkp)
+            endif
+        next nI
+        aSize(::aLookups, 0)
+    endif
+    if (ValType(::oModel) == "O")
+        ::oModel:Clean()
+        FreeObj(@::oModel)
+    endif
+    ::oView := NIL
+return(NIL)

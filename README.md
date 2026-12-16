@@ -1,10 +1,10 @@
-# WebExTaxStudio (`fw.webex.taxstudio`)
+# WebExTaxStudio (`fw.webex.tax.studio`)
 
 > **Emulador, Raio-X e Laboratório Visual para o Configurador de Tributos do TOTVS Protheus**, construído como aplicativo standalone sobre o framework **[FWWebEx](https://github.com/DNATechByNaldoDJ/fw.webex)**.
 
-![Status](https://img.shields.io/badge/status-planning%20%2F%20private-orange)
+![Status](https://img.shields.io/badge/status-v0.1.0--alpha.16%20%2F%20Fases%200--4-blue)
 ![Platform](https://img.shields.io/badge/platform-TOTVS%20Protheus%20(TLPP%20%2F%20AdvPL)-blue)
-![Dependency](https://img.shields.io/badge/dependency-FWWebEx-informational)
+![Dependency](https://img.shields.io/badge/dependency-FWWebEx%20%3E%3D%2021.3.1-informational)
 ![License](https://img.shields.io/badge/license-MIT-green)
 
 ---
@@ -13,70 +13,47 @@
 
 O **Configurador de Tributos (`FISA170`)** trouxe flexibilidade real para o motor fiscal do TOTVS Protheus, mas transformou a validação e a depuração em um processo lento: para saber se uma regra dispara (ou por que não disparou), normalmente é preciso simular um Pedido de Venda (`MATA410`) ou Documento de Entrada (`MATA103`) e investigar manualmente tabelas como `F2B`, `F2D`, `CJ3` e `CIN`.
 
-O **WebExTaxStudio** resolve essa dor oferecendo uma interface web interativa (servida diretamente pelo Protheus via **FWWebEx**) que executa o `MATXFIS` em memória (*dry-run*, sem gravar nenhum registro em `SC5`/`SC6`/`SF1`/`SD1`) e explica visualmente o comportamento de cada tributo.
+O **WebExTaxStudio** resolve essa dor oferecendo uma interface web interativa (servida diretamente pelo Protheus via **FWWebEx** sobre `TWebChannel`, 100% offline-first) que executa o `MATXFIS` em memória (*dry-run*, sem gravar nenhum registro em `SC5`/`SC6`/`SF1`/`SD1`) e explica visualmente o comportamento de cada tributo.
 
 ---
 
-## Principais Recursos Planejados
+## Principais Recursos
 
-- **Playground de Simulação (Dry-Run):** Simulação rápida por Filial, Entrada/Saída, Data de Referência, Participante (`SA1`/`SA2`), Produto (`SB1`), TES (`SF4`) e valores (mercadoria, frete, seguro, desconto), com suporte a *overrides* temporários (UF, NCM, Tipo de Operação) sem alterar cadastros reais.
-- **Raio-X de Match / No-Match (`F2B`):** Semáforo visual mostrando quais regras ativas foram aplicadas e, principalmente, **qual perfil (`F20`–`F26`) ou vigência impediu** o disparo das demais.
-- **Árvore de Composição e Fórmulas (`CIN` / `F27` / `F28`):** Decomposição passo a passo de base de cálculo, alíquota, reduções e efeito cascata entre tributos (incluindo convivência Legado x IBS/CBS).
-- **Comparador de Cenários (Diff Tributário):** Comparação lado a lado entre **Legado (TES)** vs. **Configurador**, ou matriz comparativa de 1 produto em múltiplas UFs.
-- **Exportação de Evidências:** Geração de relatório estruturado (JSON / HTML / PDF) com os parâmetros, resultados e diagnóstico das regras — ideal para chamados de QA, auditorias e documentação técnica.
-
----
-
-## Arquitetura (Visão Geral)
-
-O **WebExTaxStudio** é desacoplado do núcleo do `fw.webex`, consumindo-o como dependência:
-
-```text
-+---------------------------------------------------------------+
-|                  Frontend Web (FWWebEx UI)                    |
-|  Playground | Raio-X Match | Árvore CIN | Comparador | Export |
-+-------------------------------+-------------------------------+
-                                | REST / JSON
-                                v
-+---------------------------------------------------------------+
-|            WebExCustomDispatcher / WebExAppRunner             |
-|   /api/tax/simulate  |  /api/tax/explain  |  /api/tax/compare |
-+---------------+-------------------------------+---------------+
-                |                               |
-                v                               v
-+-------------------------------+ +-----------------------------+
-|   Motor Dry-Run (TLPP)        | | Motor Auditoria (SQL)       |
-|   MaFisIni -> MaFisAdd        | | WebExDBEngine               |
-|   MaFisRet -> MaFisEnd        | | F2B, F20..F28, CIN, SF4     |
-|   (100% em memória)           | |                             |
-+-------------------------------+ +-----------------------------+
-```
-
-Consulte [VISION.md](VISION.md) para detalhes arquiteturais e [ROADMAP.md](ROADMAP.md) para o plano de entregas.
+- **Diagnóstico de Ambiente (Fase 0):** Verificação *Read-Only* do ambiente Protheus, funções `MATXFIS` (`SaveInter`/`RestInter`/`MaFis*`) e dicionário fiscal (`F2B`, `F20`–`F28`, `CIN`, `SF4`, `SB1`, `SA1`, `SA2`, `F2D`, `CJ3`).
+- **Playground Dry-Run & Simulação Dinâmica (Fase 1):** Simulação multi-item por Filial (`SM0`), Entrada/Saída, Tipo de Documento (`N`/`D`/`B`), Data de Referência, Participante (`SA1`/`SA2`), Produtos (`SB1`), TES (`SF4`), CFOP e *overrides* em memória (UF e NCM), além de gerador dinâmico por **Regra `F2B`** e **Lote Multi-Produto**.
+- **Raio-X de Match / No-Match (`F2B`) (Fase 2):** Semáforo visual avaliando os 5 portões de elegibilidade (Vigência, UF `F21`, Participante `F22`, Produto `F24`, Operação/CFOP `F23`) para cada item simulado.
+- **Árvore de Composição e Fórmulas (`CIN` / `F27` / `F28`) (Fase 3):** Decomposição passo a passo de base, alíquota, reduções e efeito cascata entre tributos (convivência Legado TES × Configurador `F2B` / IBS / CBS).
+- **Comparador de Cenários Diff (Fase 4):** Comparação lado a lado (**Cenário A** vs. **Cenário B**) a partir do histórico de simulações da sessão, com exportação de evidências em Markdown (e evolução para `WebExReport` / `WebExFileConverter`).
 
 ---
 
-## Pré-requisitos (Alvo)
+## Como Compilar e Executar
 
-- **TOTVS Protheus** P12.1.2410+ (com suporte ao Configurador de Tributos e TLPP)
-- **[FWWebEx](https://github.com/DNATechByNaldoDJ/fw.webex)** instalado e compilado no ambiente
-- Acesso de leitura às tabelas fiscais (`SB1`, `SA1`, `SA2`, `SF4`, `F20`–`F28`, `F2B`, `CIN`, `F2D`, `CJ3`)
+Embora `fw.webex` e `fw.webex.tax.studio` fiquem em **repositórios Git separados**, ambos são compilados no **mesmo RPO** (ou com o RPO do `FWWebEx` visível na cadeia `RpoCustom`):
+
+1. **Pré-requisito obrigatório (`FWWebEx >= v21.3.1`):** compile primeiro todos os fontes e resources do **[FWWebEx](https://github.com/DNATechByNaldoDJ/fw.webex)** no RPO — em especial `src/fw.webex/contrib/fw.webex.totvs.features/fw.webex.totvs.feature.app.runner.tlpp` (`FWWebEx.WebExAppRunner`) e `src/fw.webex/contrib/fw.webex.totvs.features/fw.webex.totvs.feature.custom.dispatcher.tlpp` (`WebExCustomDispatcher`).
+2. **Includes:** adicione **ambas** as pastas de headers no path de includes do compilador:
+   - `<caminho>/fw.webex/include`
+   - `<caminho>/fw.webex.tax.studio/include`
+3. **Compilação do Tax Studio:** compile todos os `.tlpp` em `src/fw.webex.tax.studio/` e inclua os assets em `src/resource/js/fw.webex.tax.studio.js` e `src/resource/css/fw.webex.tax.studio.css` como **resources no RPO** (carregados automaticamente via `GetRequiredResources()`).
+4. **Execução:** execute `U_WebExTaxStudio()` no SmartClient ou Protheus WebApp.
+
+> **Dica rápida de diagnóstico:** caso ocorra `invalid class WEBEXAPPRUNNER` ao abrir `U_WebExTaxStudio()`, confirme no ambiente que `FindClass("FWWebEx.WebExAppRunner")` retorna `.T.` e que `fw.webex.totvs.feature.app.runner.tlpp` está compilado no RPO antes de recompilar `fw.webex.tax.studio.app.tlpp`.
 
 ---
 
-## Estrutura Prevista do Repositório
+## Arquitetura MVC, Padrões FWWebEx e Testes
 
-```text
-fw.webex.taxstudio/
-├── docs/                # Documentação técnica, diagramas e exemplos de payload
-├── src/
-│   ├── backend/         # Fontes TLPP (dispatcher, motor dry-run, auditor de perfis)
-│   └── frontend/        # Assets, views e componentes web (tema dark padrão)
-├── CHANGELOG.md
-├── LICENSE
-├── README.md
-├── ROADMAP.md
-└── VISION.md
+O projeto segue estritamente a arquitetura **MVC** (`model/`, `view/`, `controller/`, `engine/`, `core/`) e as diretrizes **FWWebEx-First** descritas em [AGENTS.pt-BR.md](AGENTS.pt-BR.md) ([English](AGENTS.md)) e [docs/CONTRATO-PAYLOADS.md](docs/CONTRATO-PAYLOADS.md):
+
+- **UI 100% DSL `WITH WEBEXOBJECT`** com assets externalizados via `GetRequiredResources()` (zero `SetCSS`/`SetJS` inline e zero acesso a banco na `View`).
+- **Comunicação `FWWebEx.TWebChannel`** via `WebExCustomDispatcher` com respostas serializadas por `WebExBrowseDispatcher():EncodeResponse()`.
+- **Higiene e segurança:** ASCII 7-bit em todos os `.tlpp`, `.th`, `.js` e `.css`, `<= 4096 bytes/linha`, `FreeObj(@oErr)` em todo `catch` e escaping HTML delegado para `FWWebEx.Safe.escapeHtml`.
+
+Para rodar a suíte de testes e guardrails arquiteturais localmente (Node.js 18+):
+
+```bash
+node --test tests/tax-studio-runtime.test.mjs
 ```
 
 ---
@@ -84,7 +61,5 @@ fw.webex.taxstudio/
 ## Licença
 
 Distribuído sob a licença **MIT**. Veja [LICENSE](LICENSE) para mais informações.
-
----
 
 Mantido por **Marinaldo de Jesus (Naldo DJ)** — **DNA Tech**.

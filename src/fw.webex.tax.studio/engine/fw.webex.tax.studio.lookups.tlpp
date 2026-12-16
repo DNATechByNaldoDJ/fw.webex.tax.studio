@@ -1,0 +1,256 @@
+#include "fw.webex.th"
+#include "fw.webex.totvs.features.th"
+#include "fw.webex.tax.studio.th"
+
+namespace FWWebEx
+
+using namespace FWWebEx
+
+class WebExTaxStudioLookups
+
+    static method CreateAll() as array
+    static method ReloadAll(aLookups as array) as logical
+    static method BuildSA1() as object
+    static method BuildSA2() as object
+    static method BuildSB1() as object
+    static method BuildSF4() as object
+    static method BuildF2B() as object
+    static method LoadSA1Rows() as array
+    static method LoadSA2Rows() as array
+    static method LoadSB1Rows() as array
+    static method LoadSF4Rows() as array
+    static method LoadF2BRows() as array
+    static method QueryRows(cSql as character, aFields as array) as array
+
+endclass
+
+static method CreateAll() class WebExTaxStudioLookups
+    local aLookups as array
+
+    aLookups := Array(0)
+    aAdd(aLookups, WebExTaxStudioLookups():BuildSA1())
+    aAdd(aLookups, WebExTaxStudioLookups():BuildSA2())
+    aAdd(aLookups, WebExTaxStudioLookups():BuildSB1())
+    aAdd(aLookups, WebExTaxStudioLookups():BuildSF4())
+    aAdd(aLookups, WebExTaxStudioLookups():BuildF2B())
+return(aLookups)
+
+static method ReloadAll(aLookups) class WebExTaxStudioLookups
+    local cId  as character
+    local nI   as numeric
+    local oLkp as object
+
+    paramtype 1 var aLookups as array optional default {}
+
+    for nI := 1 to Len(aLookups)
+        oLkp := aLookups[nI]
+        if (ValType(oLkp) == "O")
+            cId := Lower(AllTrim(oLkp:GetFixedID()))
+            do case
+                case cId == "lkp_taxstudio_sa1"
+                    oLkp:SetData(WebExTaxStudioLookups():LoadSA1Rows())
+                case cId == "lkp_taxstudio_sa2"
+                    oLkp:SetData(WebExTaxStudioLookups():LoadSA2Rows())
+                case cId == "lkp_taxstudio_sb1"
+                    oLkp:SetData(WebExTaxStudioLookups():LoadSB1Rows())
+                case cId == "lkp_taxstudio_sf4"
+                    oLkp:SetData(WebExTaxStudioLookups():LoadSF4Rows())
+                case cId == "lkp_taxstudio_f2b"
+                    oLkp:SetData(WebExTaxStudioLookups():LoadF2BRows())
+            endcase
+        endif
+    next nI
+return(.T.)
+
+static method LoadSA1Rows() class WebExTaxStudioLookups
+    local cSql as character
+
+    cSql := "SELECT A1_COD, A1_LOJA, A1_NOME, A1_EST, A1_TIPO "
+    cSql += "FROM " + RetSqlName("SA1") + " "
+    cSql += "WHERE A1_FILIAL = '" + xFilial("SA1") + "' AND D_E_L_E_T_ = ' ' "
+    cSql += "ORDER BY A1_COD, A1_LOJA"
+return(WebExTaxStudioLookups():QueryRows(cSql, {"A1_COD", "A1_LOJA", "A1_NOME", "A1_EST", "A1_TIPO"}))
+
+static method LoadSA2Rows() class WebExTaxStudioLookups
+    local cSql as character
+
+    cSql := "SELECT A2_COD, A2_LOJA, A2_NOME, A2_EST, A2_TIPO "
+    cSql += "FROM " + RetSqlName("SA2") + " "
+    cSql += "WHERE A2_FILIAL = '" + xFilial("SA2") + "' AND D_E_L_E_T_ = ' ' "
+    cSql += "ORDER BY A2_COD, A2_LOJA"
+return(WebExTaxStudioLookups():QueryRows(cSql, {"A2_COD", "A2_LOJA", "A2_NOME", "A2_EST", "A2_TIPO"}))
+
+static method LoadSB1Rows() class WebExTaxStudioLookups
+    local cSql as character
+
+    cSql := "SELECT B1_COD, B1_DESC, B1_UM, B1_POSIPI, B1_PRV1 "
+    cSql += "FROM " + RetSqlName("SB1") + " "
+    cSql += "WHERE B1_FILIAL = '" + xFilial("SB1") + "' AND D_E_L_E_T_ = ' ' "
+    cSql += "ORDER BY B1_COD"
+return(WebExTaxStudioLookups():QueryRows(cSql, {"B1_COD", "B1_DESC", "B1_UM", "B1_POSIPI", "B1_PRV1"}))
+
+static method LoadSF4Rows() class WebExTaxStudioLookups
+    local cSql as character
+
+    cSql := "SELECT F4_CODIGO, F4_TIPO, F4_TEXTO, F4_CF "
+    cSql += "FROM " + RetSqlName("SF4") + " "
+    cSql += "WHERE F4_FILIAL = '" + xFilial("SF4") + "' AND D_E_L_E_T_ = ' ' "
+    cSql += "ORDER BY F4_CODIGO"
+return(WebExTaxStudioLookups():QueryRows(cSql, {"F4_CODIGO", "F4_TIPO", "F4_TEXTO", "F4_CF"}))
+
+static method BuildSA1() class WebExTaxStudioLookups
+    local jFillMap as json
+    local oLkp     as object
+
+    jFillMap := JSONObject():New()
+    jFillMap["T_LOJA"]    := "A1_LOJA"
+    jFillMap["T_TIPOCLI"] := "A1_TIPO"
+    jFillMap["T_PARTNOM"] := "A1_NOME"
+
+    oLkp := WebExLookup():New("Consulta Padr&atilde;o - Clientes (SA1)", "TAX_SA1")
+    oLkp:SetFixedID("lkp_taxstudio_sa1")
+    oLkp:SetPageSize(8)
+    oLkp:AddOrder("C&oacute;digo", "A1_COD")
+    oLkp:AddOrder("Raz&atilde;o Social", "A1_NOME")
+    oLkp:AddColumn("C&oacute;digo", "A1_COD", "C", "left")
+    oLkp:AddColumn("Loja", "A1_LOJA", "C", "center")
+    oLkp:AddColumn("Raz&atilde;o Social", "A1_NOME", "C", "left")
+    oLkp:AddColumn("UF", "A1_EST", "C", "center")
+    oLkp:AddColumn("Tipo", "A1_TIPO", "C", "center")
+    oLkp:SetReturnField("A1_COD")
+    oLkp:SetFillMap(jFillMap)
+    oLkp:SetData(WebExTaxStudioLookups():LoadSA1Rows())
+    oLkp:Activate()
+return(oLkp)
+
+static method BuildSA2() class WebExTaxStudioLookups
+    local jFillMap as json
+    local oLkp     as object
+
+    jFillMap := JSONObject():New()
+    jFillMap["T_LOJA"]    := "A2_LOJA"
+    jFillMap["T_TIPOCLI"] := "A2_TIPO"
+    jFillMap["T_PARTNOM"] := "A2_NOME"
+
+    oLkp := WebExLookup():New("Consulta Padr&atilde;o - Fornecedores (SA2)", "TAX_SA2")
+    oLkp:SetFixedID("lkp_taxstudio_sa2")
+    oLkp:SetPageSize(8)
+    oLkp:AddOrder("C&oacute;digo", "A2_COD")
+    oLkp:AddOrder("Raz&atilde;o Social", "A2_NOME")
+    oLkp:AddColumn("C&oacute;digo", "A2_COD", "C", "left")
+    oLkp:AddColumn("Loja", "A2_LOJA", "C", "center")
+    oLkp:AddColumn("Raz&atilde;o Social", "A2_NOME", "C", "left")
+    oLkp:AddColumn("UF", "A2_EST", "C", "center")
+    oLkp:AddColumn("Tipo", "A2_TIPO", "C", "center")
+    oLkp:SetReturnField("A2_COD")
+    oLkp:SetFillMap(jFillMap)
+    oLkp:SetData(WebExTaxStudioLookups():LoadSA2Rows())
+    oLkp:Activate()
+return(oLkp)
+
+static method BuildSB1() class WebExTaxStudioLookups
+    local oLkp as object
+
+    oLkp := WebExLookup():New("Consulta Padr&atilde;o - Produtos (SB1)", "TAX_SB1")
+    oLkp:SetFixedID("lkp_taxstudio_sb1")
+    oLkp:SetPageSize(8)
+    oLkp:AddOrder("C&oacute;digo", "B1_COD")
+    oLkp:AddOrder("Descri&ccedil;&atilde;o", "B1_DESC")
+    oLkp:AddColumn("C&oacute;digo", "B1_COD", "C", "left")
+    oLkp:AddColumn("Descri&ccedil;&atilde;o", "B1_DESC", "C", "left")
+    oLkp:AddColumn("UM", "B1_UM", "C", "center")
+    oLkp:AddColumn("NCM", "B1_POSIPI", "C", "center")
+    oLkp:AddColumn("Pre&ccedil;o", "B1_PRV1", "N", "right")
+    oLkp:SetReturnField("B1_COD")
+    oLkp:SetData(WebExTaxStudioLookups():LoadSB1Rows())
+    oLkp:Activate()
+return(oLkp)
+
+static method BuildSF4() class WebExTaxStudioLookups
+    local oLkp as object
+
+    oLkp := WebExLookup():New("Consulta Padr&atilde;o - Tipos de Entrada/Sa&iacute;da (SF4)", "TAX_SF4")
+    oLkp:SetFixedID("lkp_taxstudio_sf4")
+    oLkp:SetPageSize(8)
+    oLkp:AddOrder("TES", "F4_CODIGO")
+    oLkp:AddOrder("Finalidade", "F4_TEXTO")
+    oLkp:AddColumn("TES", "F4_CODIGO", "C", "center")
+    oLkp:AddColumn("E/S", "F4_TIPO", "C", "center")
+    oLkp:AddColumn("Finalidade", "F4_TEXTO", "C", "left")
+    oLkp:AddColumn("CFOP", "F4_CF", "C", "center")
+    oLkp:SetReturnField("F4_CODIGO")
+    oLkp:SetData(WebExTaxStudioLookups():LoadSF4Rows())
+    oLkp:Activate()
+return(oLkp)
+
+
+static method LoadF2BRows() class WebExTaxStudioLookups
+    local cSql as character
+    if (!FWAliasInDic("F2B"))
+        return({})
+    endif
+    cSql := "SELECT F2B_REGRA, F2B_DESC, F2B_TRIB, F2B_PERFPA, F2B_PERFPR, F2B_PERFOP "
+    cSql += "FROM " + RetSqlName("F2B") + " "
+    cSql += "WHERE F2B_FILIAL = '" + xFilial("F2B") + "' AND D_E_L_E_T_ = ' ' "
+    cSql += "ORDER BY F2B_REGRA"
+return(WebExTaxStudioLookups():QueryRows(cSql, {"F2B_REGRA", "F2B_DESC", "F2B_TRIB", "F2B_PERFPA", "F2B_PERFPR", "F2B_PERFOP"}))
+
+static method BuildF2B() class WebExTaxStudioLookups
+    local oLkp as object
+    oLkp := WebExLookup():New("Consulta Padrao - Regras FISA170 (F2B)", "TAX_F2B")
+    oLkp:SetFixedID("lkp_taxstudio_f2b")
+    oLkp:SetPageSize(8)
+    oLkp:AddOrder("Regra", "F2B_REGRA")
+    oLkp:AddOrder("Descricao", "F2B_DESC")
+    oLkp:AddColumn("Regra", "F2B_REGRA", "C", "left")
+    oLkp:AddColumn("Descricao", "F2B_DESC", "C", "left")
+    oLkp:AddColumn("Tributo", "F2B_TRIB", "C", "center")
+    oLkp:AddColumn("Perf.Part", "F2B_PERFPA", "C", "center")
+    oLkp:AddColumn("Perf.Prod", "F2B_PERFPR", "C", "center")
+    oLkp:AddColumn("Perf.Oper", "F2B_PERFOP", "C", "center")
+    oLkp:SetReturnField("F2B_REGRA")
+    oLkp:SetData(WebExTaxStudioLookups():LoadF2BRows())
+    oLkp:Activate()
+return(oLkp)
+
+static method QueryRows(cSql, aFields) class WebExTaxStudioLookups
+    local aRaw   as array
+    local aRows  as array
+    local jRow   as json
+    local nCol   as numeric
+    local nI     as numeric
+    local nMax   as numeric
+    local oError as object
+    local xVal   as variant
+
+    paramtype 1 var cSql    as character
+    paramtype 2 var aFields as array
+
+    aRaw  := Array(0)
+    aRows := Array(0)
+
+    try
+        TCSQLToArr(cSql, @aRaw)
+        nMax := Min(Len(aRaw), 500)
+        for nI := 1 to nMax
+            jRow := JSONObject():New()
+            for nCol := 1 to Len(aFields)
+                if (nCol <= Len(aRaw[nI]))
+                    xVal := aRaw[nI][nCol]
+                    if (ValType(xVal) == "C")
+                        xVal := AllTrim(xVal)
+                    endif
+                    jRow[aFields[nCol]] := xVal
+                endif
+            next nCol
+            aAdd(aRows, jRow)
+        next nI
+    catch oError
+        ConOut("[WebExTaxStudio][Lookups] Aviso ao consultar SQL: " + cValToChar(oError:Description))
+        if (ValType(oError) == "O")
+            FreeObj(@oError)
+        endif
+    endtry
+
+    FWFreeArray(@aRaw)
+return(aRows)

@@ -1,0 +1,470 @@
+#include "fw.webex.th"
+#include "fw.webex.tax.studio.th"
+
+namespace FWWebEx.TaxStudio
+
+class WebExTaxMatchAuditor
+
+    public method New() as object
+    public method Audit(jContext as json, aItemsRes as array) as json
+
+    private method LoadF2BRules() as array
+    private method CheckProfileOD(cProfCode as character, cUfOrig as character, cUfDest as character) as json
+    private method CheckProfilePart(cProfCode as character, cPartCode as character, cLoja as character, cPartType as character) as json
+    private method CheckProfileOper(cProfCode as character, cCFOP as character, cOpType as character) as json
+    private method CheckProfileProd(cProfCode as character, cProdCode as character) as json
+    private method BuildGate(cState as character, cCode as character, cDetail as character) as json
+    private method HasSqlRow(cSql as character) as logical
+    private method SafeField(cAlias as character, cField as character) as variant
+    private method SafeStr(xVal as variant) as character
+    private method SafeSqlLit(cVal as character) as character
+    private method ParseDate(cDateStr as character, dFallback as date) as date
+
+endclass
+
+method New() class WebExTaxMatchAuditor
+return(self)
+
+method Audit(jContext, aItemsRes) class WebExTaxMatchAuditor
+
+    local aConfRules as array
+    local aReasons   as array
+    local aRows      as array
+    local aRules     as array
+    local cBranchUf  as character
+    local cCFOP      as character
+    local cItem      as character
+    local cLoja      as character
+    local cOpType    as character
+    local cPartCode  as character
+    local cPartType  as character
+    local cProdCode  as character
+    local cProdDesc  as character
+    local cRegra     as character
+    local cStatus    as character
+    local cUfDest    as character
+    local cUfOrig    as character
+    local dRefDate   as date
+    local jGateOD    as json
+    local jGateOp    as json
+    local jGatePa    as json
+    local jGatePr    as json
+    local jGateVig   as json
+    local jGates     as json
+    local jItem      as json
+    local jResp      as json
+    local jRow       as json
+    local jRule      as json
+    local jSummary   as json
+    local lFired     as logical
+    local nFailCnt   as numeric
+    local nI         as numeric
+    local nJ         as numeric
+    local nMatchCnt  as numeric
+    local nNoMatch   as numeric
+    local nPartial   as numeric
+
+    paramtype 1 var jContext  as json  optional
+    paramtype 2 var aItemsRes as array optional default {}
+
+    aRows     := Array(0)
+    aRules    := self:LoadF2BRules()
+    nMatchCnt := 0
+    nNoMatch  := 0
+    nPartial  := 0
+
+    cOpType   := Upper(AllTrim(self:SafeStr(iif(ValType(jContext) == "J", jContext["operationType"], "S"))))
+    cPartCode := AllTrim(self:SafeStr(iif(ValType(jContext) == "J", jContext["participantCode"], "")))
+    cLoja     := AllTrim(self:SafeStr(iif(ValType(jContext) == "J", jContext["participantStore"], "")))
+    cPartType := Upper(AllTrim(self:SafeStr(iif(ValType(jContext) == "J", jContext["participantType"], iif(cOpType == "E", "F", "C")))))
+    dRefDate  := self:ParseDate(self:SafeStr(iif(ValType(jContext) == "J", jContext["referenceDate"], "")), Date())
+    cBranchUf := Upper(AllTrim(cValToChar(SuperGetMV("MV_ESTADO", .F., ""))))
+    cUfDest   := Upper(AllTrim(self:SafeStr(iif(ValType(jContext) == "J", jContext["stateDest"], ""))))
+
+    if (cOpType == "E")
+        cUfOrig := cUfDest
+        cUfDest := cBranchUf
+    else
+        cUfOrig := cBranchUf
+    endif
+
+    for nI := 1 to Len(aItemsRes)
+        jItem      := aItemsRes[nI]
+        cItem      := AllTrim(self:SafeStr(jItem["item"]))
+        cProdCode  := AllTrim(self:SafeStr(jItem["productCode"]))
+        cProdDesc  := AllTrim(self:SafeStr(jItem["productDesc"]))
+        cCFOP      := Upper(AllTrim(self:SafeStr(jItem["cfop"])))
+        aConfRules := iif(jItem:HasProperty("configuratorRules") .and. ValType(jItem["configuratorRules"]) == "A", jItem["configuratorRules"], {})
+
+        for nJ := 1 to Len(aRules)
+            jRule  := aRules[nJ]
+            cRegra := AllTrim(self:SafeStr(jRule["code"]))
+            lFired := (aScan(aConfRules, {|cR| Upper(AllTrim(cR)) == Upper(cRegra) }) > 0)
+
+            aReasons := Array(0)
+            nFailCnt := 0
+
+            if (!Empty(jRule["vigIni"]) .and. dRefDate < jRule["vigIni"])
+                jGateVig := self:BuildGate("FAIL", DToC(jRule["vigIni"]), "Data ref. anterior ao inicio de vigencia")
+                aAdd(aReasons, "Vigencia inicia em " + DToC(jRule["vigIni"]))
+                nFailCnt += 1
+            elseif (!Empty(jRule["vigFim"]) .and. dRefDate > jRule["vigFim"])
+                jGateVig := self:BuildGate("FAIL", DToC(jRule["vigFim"]), "Regra expirada em " + DToC(jRule["vigFim"]))
+                aAdd(aReasons, "Vigencia encerrada em " + DToC(jRule["vigFim"]))
+                nFailCnt += 1
+            else
+                jGateVig := self:BuildGate("OK", iif(Empty(jRule["vigIni"]), "Aberta", DToC(jRule["vigIni"])), "Dentro da vigencia")
+            endif
+
+            jGateOD := self:CheckProfileOD(jRule["perfOD"], cUfOrig, cUfDest)
+            if (jGateOD["state"] == "FAIL")
+                aAdd(aReasons, "Perfil Origem/Dest (" + jRule["perfOD"] + ") nao cobre " + cUfOrig + "->" + cUfDest)
+                nFailCnt += 1
+            endif
+
+            jGatePa := self:CheckProfilePart(jRule["perfPA"], cPartCode, cLoja, cPartType)
+            if (jGatePa["state"] == "FAIL")
+                aAdd(aReasons, "Perfil Participante (" + jRule["perfPA"] + ") nao contem " + cPartCode + "/" + cLoja)
+                nFailCnt += 1
+            endif
+
+            jGatePr := self:CheckProfileProd(jRule["perfPR"], cProdCode)
+            if (jGatePr["state"] == "FAIL")
+                aAdd(aReasons, "Perfil Produto (" + jRule["perfPR"] + ") nao contem " + cProdCode)
+                nFailCnt += 1
+            endif
+
+            jGateOp := self:CheckProfileOper(jRule["perfOP"], cCFOP, cOpType)
+            if (jGateOp["state"] == "FAIL")
+                aAdd(aReasons, "Perfil Operacao (" + jRule["perfOP"] + ") nao contem CFOP " + iif(Empty(cCFOP), "-", cCFOP))
+                nFailCnt += 1
+            endif
+
+            if (lFired)
+                cStatus := "MATCH"
+                nMatchCnt += 1
+                aSize(aReasons, 0)
+                aAdd(aReasons, "Regra aplicada pelo MATXFIS (IT_TRIBGEN).")
+            elseif (nFailCnt > 0)
+                cStatus := "NO_MATCH"
+                nNoMatch += 1
+            else
+                cStatus := "PARTIAL"
+                nPartial += 1
+                aAdd(aReasons, "Perfis principais compativeis, mas regra nao disparou (verifique F2B_STATUS, excecoes NCM/Origem ou prioridade/vigencia).")
+            endif
+
+            jGates := JsonObject():New()
+            jGates["vigencia"]     := jGateVig
+            jGates["origemDest"]   := jGateOD
+            jGates["participante"] := jGatePa
+            jGates["produto"]      := jGatePr
+            jGates["operacao"]     := jGateOp
+
+            jRow := JsonObject():New()
+            jRow["status"]      := cStatus
+            jRow["fired"]       := lFired
+            jRow["item"]        := cItem
+            jRow["productCode"] := cProdCode
+            jRow["productDesc"] := cProdDesc
+            jRow["cfop"]        := cCFOP
+            jRow["ruleCode"]    := cRegra
+            jRow["ruleDesc"]    := jRule["desc"]
+            jRow["tribCode"]    := jRule["trib"]
+            jRow["baseRule"]    := jRule["rBase"]
+            jRow["rateRule"]    := jRule["rAliq"]
+            jRow["gates"]       := jGates
+            jRow["reason"]      := iif(Len(aReasons) > 0, aReasons[1], "")
+            jRow["reasons"]     := aReasons
+            aAdd(aRows, jRow)
+        next nJ
+    next nI
+
+    jSummary := JsonObject():New()
+    jSummary["totalRules"]     := Len(aRules)
+    jSummary["totalEvaluated"] := Len(aRows)
+    jSummary["matched"]        := nMatchCnt
+    jSummary["noMatch"]        := nNoMatch
+    jSummary["partial"]        := nPartial
+
+    jResp := JsonObject():New()
+    jResp["summary"] := jSummary
+    jResp["rows"]    := aRows
+
+    FWFreeArray(@aRules)
+
+return(jResp)
+
+method LoadF2BRules() class WebExTaxMatchAuditor
+
+    local aArea  as array
+    local aRules as array
+    local cFil   as character
+    local jRule  as json
+    local nCount as numeric
+    local oError as object
+
+    aArea  := GetArea()
+    aRules := Array(0)
+    nCount := 0
+
+    try
+        if (FWAliasInDic("F2B"))
+            dbSelectArea("F2B")
+            F2B->(dbSetOrder(1))
+            cFil := xFilial("F2B")
+            F2B->(dbSeek(cFil))
+            while (F2B->(!Eof()) .and. F2B->F2B_FILIAL == cFil .and. nCount < 200)
+                jRule := JsonObject():New()
+                jRule["code"]   := AllTrim(self:SafeStr(self:SafeField("F2B", "F2B_REGRA")))
+                jRule["desc"]   := AllTrim(self:SafeStr(self:SafeField("F2B", "F2B_DESC")))
+                jRule["trib"]   := AllTrim(self:SafeStr(self:SafeField("F2B", "F2B_TRIB")))
+                jRule["rBase"]  := AllTrim(self:SafeStr(self:SafeField("F2B", "F2B_RBASE")))
+                jRule["rAliq"]  := AllTrim(self:SafeStr(self:SafeField("F2B", "F2B_RALIQ")))
+                jRule["perfOD"] := AllTrim(self:SafeStr(self:SafeField("F2B", "F2B_PERFOD")))
+                jRule["perfPA"] := AllTrim(self:SafeStr(self:SafeField("F2B", "F2B_PERFPA")))
+                jRule["perfPR"] := AllTrim(self:SafeStr(self:SafeField("F2B", "F2B_PERFPR")))
+                jRule["perfOP"] := AllTrim(self:SafeStr(self:SafeField("F2B", "F2B_PERFOP")))
+                jRule["vigIni"] := self:SafeField("F2B", "F2B_VIGINI")
+                jRule["vigFim"] := self:SafeField("F2B", "F2B_VIGFIM")
+                if (ValType(jRule["vigIni"]) != "D")
+                    jRule["vigIni"] := CToD("")
+                endif
+                if (ValType(jRule["vigFim"]) != "D")
+                    jRule["vigFim"] := CToD("")
+                endif
+                if (!Empty(jRule["code"]))
+                    aAdd(aRules, jRule)
+                    nCount += 1
+                endif
+                F2B->(dbSkip())
+            enddo
+        endif
+    catch oError
+        ConOut("[WebExTaxStudio][Auditor] Aviso ao ler F2B: " + self:SafeStr(oError:Description))
+        if (ValType(oError) == "O")
+            FreeObj(@oError)
+        endif
+    endtry
+
+    RestArea(aArea)
+    FWFreeArray(@aArea)
+
+return(aRules)
+
+method CheckProfileOD(cProfCode, cUfOrig, cUfDest) class WebExTaxMatchAuditor
+    local cCode as character
+    local cSql  as character
+
+    paramtype 1 var cProfCode as character optional default ""
+    paramtype 2 var cUfOrig   as character optional default ""
+    paramtype 3 var cUfDest   as character optional default ""
+
+    cCode := AllTrim(cProfCode)
+    if (Empty(cCode))
+        return(self:BuildGate("ANY", "-", "Sem restricao de UF"))
+    endif
+    if (!FWAliasInDic("F21"))
+        return(self:BuildGate("UNKNOWN", cCode, "Tabela F21 ausente"))
+    endif
+
+    dbSelectArea("F21")
+    if (F21->(FieldPos("F21_CODIGO")) == 0 .or. F21->(FieldPos("F21_UFORI")) == 0 .or. F21->(FieldPos("F21_UFDEST")) == 0)
+        return(self:BuildGate("UNKNOWN", cCode, "Estrutura F21 nao mapeada"))
+    endif
+
+    cSql := "SELECT F21_CODIGO FROM " + RetSqlName("F21") + " "
+    cSql += "WHERE F21_FILIAL = '" + xFilial("F21") + "' AND D_E_L_E_T_ = ' ' "
+    cSql += "AND F21_CODIGO = '" + self:SafeSqlLit(cCode) + "' "
+    cSql += "AND (F21_UFORI = '" + self:SafeSqlLit(cUfOrig) + "' OR F21_UFORI = '**' OR F21_UFORI = ' ') "
+    cSql += "AND (F21_UFDEST = '" + self:SafeSqlLit(cUfDest) + "' OR F21_UFDEST = '**' OR F21_UFDEST = ' ')"
+
+    if (self:HasSqlRow(cSql))
+        return(self:BuildGate("OK", cCode, cUfOrig + " -> " + cUfDest))
+    endif
+return(self:BuildGate("FAIL", cCode, "Sem match para " + cUfOrig + " -> " + cUfDest))
+
+method CheckProfilePart(cProfCode, cPartCode, cLoja, cPartType) class WebExTaxMatchAuditor
+    local cCode as character
+    local cSql  as character
+
+    paramtype 1 var cProfCode as character optional default ""
+    paramtype 2 var cPartCode as character optional default ""
+    paramtype 3 var cLoja     as character optional default ""
+    paramtype 4 var cPartType as character optional default "C"
+
+    cCode := AllTrim(cProfCode)
+    if (Empty(cCode))
+        return(self:BuildGate("ANY", "-", "Sem restricao de participante"))
+    endif
+    if (!FWAliasInDic("F22"))
+        return(self:BuildGate("UNKNOWN", cCode, "Tabela F22 ausente"))
+    endif
+
+    dbSelectArea("F22")
+    if (F22->(FieldPos("F22_CODIGO")) == 0 .or. F22->(FieldPos("F22_CLIFOR")) == 0)
+        return(self:BuildGate("UNKNOWN", cCode, "Estrutura F22 nao mapeada"))
+    endif
+
+    cSql := "SELECT F22_CODIGO FROM " + RetSqlName("F22") + " "
+    cSql += "WHERE F22_FILIAL = '" + xFilial("F22") + "' AND D_E_L_E_T_ = ' ' "
+    cSql += "AND F22_CODIGO = '" + self:SafeSqlLit(cCode) + "' "
+    cSql += "AND (F22_CLIFOR = '" + self:SafeSqlLit(cPartCode) + "' OR F22_CLIFOR = 'TODOS' OR F22_CLIFOR = ' ')"
+    if (F22->(FieldPos("F22_LOJA")) > 0 .and. !Empty(cLoja))
+        cSql += " AND (F22_LOJA = '" + self:SafeSqlLit(cLoja) + "' OR F22_LOJA = ' ' OR F22_LOJA = '**')"
+    endif
+
+    if (self:HasSqlRow(cSql))
+        return(self:BuildGate("OK", cCode, cPartCode + "/" + cLoja))
+    endif
+return(self:BuildGate("FAIL", cCode, "Participante " + cPartCode + "/" + cLoja + " fora do perfil"))
+
+method CheckProfileOper(cProfCode, cCFOP, cOpType) class WebExTaxMatchAuditor
+    local cCode as character
+    local cSql  as character
+
+    paramtype 1 var cProfCode as character optional default ""
+    paramtype 2 var cCFOP     as character optional default ""
+    paramtype 3 var cOpType   as character optional default "S"
+
+    cCode := AllTrim(cProfCode)
+    if (Empty(cCode))
+        return(self:BuildGate("ANY", "-", "Sem restricao de operacao"))
+    endif
+    if (!FWAliasInDic("F23"))
+        return(self:BuildGate("UNKNOWN", cCode, "Tabela F23 ausente"))
+    endif
+
+    dbSelectArea("F23")
+    if (F23->(FieldPos("F23_CODIGO")) == 0 .or. F23->(FieldPos("F23_CFOP")) == 0)
+        return(self:BuildGate("UNKNOWN", cCode, "Estrutura F23 nao mapeada"))
+    endif
+
+    if (Empty(cCFOP))
+        return(self:BuildGate("UNKNOWN", cCode, "CFOP nao informado"))
+    endif
+
+    cSql := "SELECT F23_CODIGO FROM " + RetSqlName("F23") + " "
+    cSql += "WHERE F23_FILIAL = '" + xFilial("F23") + "' AND D_E_L_E_T_ = ' ' "
+    cSql += "AND F23_CODIGO = '" + self:SafeSqlLit(cCode) + "' "
+    cSql += "AND (F23_CFOP = '" + self:SafeSqlLit(cCFOP) + "' OR F23_CFOP = 'TODOS' OR F23_CFOP = ' ')"
+
+    if (self:HasSqlRow(cSql))
+        return(self:BuildGate("OK", cCode, "CFOP " + cCFOP))
+    endif
+return(self:BuildGate("FAIL", cCode, "CFOP " + cCFOP + " fora do perfil"))
+
+method CheckProfileProd(cProfCode, cProdCode) class WebExTaxMatchAuditor
+    local cCode as character
+    local cSql  as character
+
+    paramtype 1 var cProfCode as character optional default ""
+    paramtype 2 var cProdCode as character optional default ""
+
+    cCode := AllTrim(cProfCode)
+    if (Empty(cCode))
+        return(self:BuildGate("ANY", "-", "Sem restricao de produto"))
+    endif
+    if (!FWAliasInDic("F24"))
+        return(self:BuildGate("UNKNOWN", cCode, "Tabela F24 ausente"))
+    endif
+
+    dbSelectArea("F24")
+    if (F24->(FieldPos("F24_CODIGO")) == 0 .or. F24->(FieldPos("F24_CDPROD")) == 0)
+        return(self:BuildGate("UNKNOWN", cCode, "Estrutura F24 nao mapeada"))
+    endif
+
+    cSql := "SELECT F24_CODIGO FROM " + RetSqlName("F24") + " "
+    cSql += "WHERE F24_FILIAL = '" + xFilial("F24") + "' AND D_E_L_E_T_ = ' ' "
+    cSql += "AND F24_CODIGO = '" + self:SafeSqlLit(cCode) + "' "
+    cSql += "AND (F24_CDPROD = '" + self:SafeSqlLit(cProdCode) + "' OR F24_CDPROD = 'TODOS' OR F24_CDPROD = ' ')"
+
+    if (self:HasSqlRow(cSql))
+        return(self:BuildGate("OK", cCode, cProdCode))
+    endif
+return(self:BuildGate("FAIL", cCode, "Produto " + cProdCode + " fora do perfil"))
+
+method BuildGate(cState, cCode, cDetail) class WebExTaxMatchAuditor
+    local jGate as json
+
+    paramtype 1 var cState  as character
+    paramtype 2 var cCode   as character optional default ""
+    paramtype 3 var cDetail as character optional default ""
+
+    jGate := JsonObject():New()
+    jGate["state"]  := cState
+    jGate["code"]   := cCode
+    jGate["detail"] := cDetail
+return(jGate)
+
+method HasSqlRow(cSql) class WebExTaxMatchAuditor
+    local aRaw   as array
+    local lFound as logical
+    local oError as object
+
+    paramtype 1 var cSql as character
+
+    aRaw   := Array(0)
+    lFound := .F.
+
+    try
+        TCSQLToArr(cSql, @aRaw)
+        lFound := (Len(aRaw) > 0)
+    catch oError
+        lFound := .F.
+        if (ValType(oError) == "O")
+            FreeObj(@oError)
+        endif
+    endtry
+
+    FWFreeArray(@aRaw)
+return(lFound)
+
+method SafeField(cAlias, cField) class WebExTaxMatchAuditor
+    local nPos as numeric
+
+    paramtype 1 var cAlias as character
+    paramtype 2 var cField as character
+
+    nPos := (cAlias)->(FieldPos(cField))
+    if (nPos > 0)
+        return((cAlias)->(FieldGet(nPos)))
+    endif
+return("")
+
+method SafeStr(xVal) class WebExTaxMatchAuditor
+    if (ValType(xVal) == "C")
+        return(xVal)
+    elseif (xVal == NIL)
+        return("")
+    endif
+return(cValToChar(xVal))
+
+method SafeSqlLit(cVal) class WebExTaxMatchAuditor
+    paramtype 1 var cVal as character optional default ""
+return(StrTran(AllTrim(cVal), "'", "''"))
+
+method ParseDate(cDateStr, dFallback) class WebExTaxMatchAuditor
+    local cClean as character
+    local cRaw   as character
+    local dRet   as date
+
+    paramtype 1 var cDateStr  as character optional default ""
+    paramtype 2 var dFallback as date      optional default Date()
+
+    cRaw := AllTrim(cDateStr)
+    dRet := dFallback
+    if ("/" $ cRaw .and. Len(cRaw) == 10)
+        dRet := SToD(SubStr(cRaw, 7, 4) + SubStr(cRaw, 4, 2) + SubStr(cRaw, 1, 2))
+    elseif ("-" $ cRaw .and. Len(cRaw) == 10)
+        dRet := SToD(SubStr(cRaw, 1, 4) + SubStr(cRaw, 6, 2) + SubStr(cRaw, 9, 2))
+    else
+        cClean := StrTran(StrTran(cRaw, "-", ""), "/", "")
+        if (Len(cClean) == 8)
+            dRet := SToD(cClean)
+        endif
+    endif
+    if (Empty(dRet))
+        dRet := dFallback
+    endif
+return(dRet)

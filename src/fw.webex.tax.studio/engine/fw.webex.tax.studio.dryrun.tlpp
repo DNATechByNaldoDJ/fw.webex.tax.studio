@@ -1,0 +1,712 @@
+#include "fw.webex.th"
+#include "fw.webex.tax.studio.th"
+
+namespace FWWebEx.TaxStudio
+
+class WebExTaxDryRunEngine
+
+    public method New() as object
+    public method Simulate(jParams as json) as json
+
+    private method UseSupplier(cOpType as character, cDocType as character) as logical
+    private method ExtractLegacyTaxes(nItem as numeric, cTES as character, jItemCtx as json, oInspector as object) as array
+    private method ExtractConfiguratorTaxes(nItem as numeric, jItemCtx as json, oInspector as object) as array
+    private method AddTaxRow(aList as array, cOrigin as character, cCode as character, cDesc as character, nBase as numeric, nRate as numeric, nValue as numeric, jItemCtx as json, jMemory as json) as logical
+    private method SafeStr(xVal as variant) as character
+    private method SafeNum(xVal as variant, nDefault as numeric) as numeric
+    private method ParseDate(cDateStr as character, dFallback as date) as date
+
+endclass
+
+method New() class WebExTaxDryRunEngine
+return(self)
+
+method UseSupplier(cOpType, cDocType) class WebExTaxDryRunEngine
+    local lInv as logical
+
+    paramtype 1 var cOpType  as character optional default "S"
+    paramtype 2 var cDocType as character optional default "N"
+
+    lInv := (Upper(AllTrim(cDocType)) $ "D|B")
+    if (Upper(AllTrim(cOpType)) == "E")
+        return(!lInv)
+    endif
+return(lInv)
+
+method Simulate(jParams) class WebExTaxDryRunEngine
+
+    local aArea       as array
+    local aAreaSA1    as array
+    local aAreaSA2    as array
+    local aAreaSB1    as array
+    local aAreaSF4    as array
+    local aConfCodes  as array
+    local aConfTaxes  as array
+    local aItemsReq   as array
+    local aItemsRes   as array
+    local aLegCodes   as array
+    local aLegTaxes   as array
+    local aRelImp     as array
+    local aTaxesAll   as array
+    local cBranch     as character
+    local cCFOP       as character
+    local cCliFor     as character
+    local cDocType    as character
+    local cErrMsg     as character
+    local cEffCFOP    as character
+    local cFilBack    as character
+    local cItemStr    as character
+    local cLoja       as character
+    local cNcm        as character
+    local cOpType     as character
+    local cOriginMode as character
+    local cPartName   as character
+    local cPartType   as character
+    local cProdCode   as character
+    local cProdDesc   as character
+    local cRotina     as character
+    local cStateDest  as character
+    local cStateOver  as character
+    local cTES        as character
+    local cTipoCli    as character
+    local dDataBack   as date
+    local dRefDate    as date
+    local jItemCtx    as json
+    local jItemReq    as json
+    local jItemRes    as json
+    local jOverrides  as json
+    local jResp       as json
+    local jSummary    as json
+    local lFisIni     as logical
+    local lFisSaved   as logical
+    local lSaveInter  as logical
+    local lUseFornec  as logical
+    local nConfTot    as numeric
+    local nDiscount   as numeric
+    local nEffRate    as numeric
+    local nFreight    as numeric
+    local nI          as numeric
+    local nInsurance  as numeric
+    local nItConfTot  as numeric
+    local nItLegTot   as numeric
+    local nItTaxTot   as numeric
+    local nItemTot    as numeric
+    local nJ          as numeric
+    local nLegTot     as numeric
+    local nMerchTot   as numeric
+    local nPrice      as numeric
+    local nQty        as numeric
+    local nTaxTot     as numeric
+    local cNcmOver    as character
+    local oAuditor    as object
+    local oError      as object
+    local oInspector  as object
+
+    paramtype 1 var jParams as json
+
+    aArea      := GetArea()
+    aAreaSA1   := iif(Select("SA1") > 0, SA1->(GetArea()), {})
+    aAreaSA2   := iif(Select("SA2") > 0, SA2->(GetArea()), {})
+    aAreaSB1   := iif(Select("SB1") > 0, SB1->(GetArea()), {})
+    aAreaSF4   := iif(Select("SF4") > 0, SF4->(GetArea()), {})
+    cFilBack   := iif(Type("cFilAnt") == "C", cFilAnt, "")
+    dDataBack  := iif(Type("dDataBase") == "D", dDataBase, Date())
+    lFisIni    := .F.
+    lFisSaved  := .F.
+    lSaveInter := .F.
+    nMerchTot  := 0
+    nLegTot    := 0
+    nConfTot   := 0
+    nTaxTot    := 0
+    nEffRate   := 0
+    aItemsRes  := Array(0)
+    aTaxesAll  := Array(0)
+    oInspector := WebExTaxFormulaInspector():New()
+
+    cBranch    := AllTrim(self:SafeStr(jParams["branch"]))
+    cOpType    := Upper(AllTrim(self:SafeStr(jParams["operationType"])))
+    cDocType   := Upper(AllTrim(self:SafeStr(jParams["docType"])))
+    cCliFor    := AllTrim(self:SafeStr(jParams["participantCode"]))
+    cLoja      := AllTrim(self:SafeStr(jParams["participantStore"]))
+    dRefDate   := self:ParseDate(self:SafeStr(jParams["referenceDate"]), dDataBack)
+    cStateOver := ""
+    cNcmOver   := ""
+
+    if (jParams:HasProperty("overrides") .and. ValType(jParams["overrides"]) == "J")
+        jOverrides := jParams["overrides"]
+        cStateOver := Upper(AllTrim(self:SafeStr(jOverrides["state"])))
+        cNcmOver   := AllTrim(self:SafeStr(jOverrides["ncm"]))
+    endif
+
+    if (Empty(cOpType) .or. !(cOpType $ "S|E"))
+        cOpType := "S"
+    endif
+    if (Empty(cDocType) .or. !(cDocType $ "N|D|B"))
+        cDocType := "N"
+    endif
+    if (Empty(cBranch))
+        cBranch := cFilBack
+    endif
+    if (Empty(cLoja))
+        cLoja := "01"
+    endif
+
+    lUseFornec := self:UseSupplier(cOpType, cDocType)
+    cPartType  := iif(lUseFornec, "F", "C")
+
+    jResp := JsonObject():New()
+    jResp["readOnlyMode"] := .T.
+
+    try
+        if (FindFunction("SaveInter"))
+            SaveInter()
+            lSaveInter := .T.
+        endif
+
+        if (FindFunction("MaFisFound") .and. MaFisFound())
+            if (FindFunction("MaFisSave"))
+                MaFisSave()
+                lFisSaved := .T.
+            endif
+        endif
+
+        if (!Empty(cBranch) .and. Type("cFilAnt") == "C")
+            cFilAnt := PadR(cBranch, Len(cFilAnt))
+        endif
+        if (Type("dDataBase") == "D")
+            dDataBase := dRefDate
+        endif
+
+        cPartName  := ""
+        cTipoCli   := ""
+        cStateDest := ""
+
+        if (!lUseFornec)
+            dbSelectArea("SA1")
+            SA1->(dbSetOrder(1))
+            if (SA1->(dbSeek(xFilial("SA1") + PadR(cCliFor, TamSX3("A1_COD")[1]) + PadR(cLoja, TamSX3("A1_LOJA")[1]))))
+                cPartName  := AllTrim(SA1->A1_NOME)
+                cTipoCli   := AllTrim(SA1->A1_TIPO)
+                cStateDest := AllTrim(SA1->A1_EST)
+            else
+                UserException("Cliente nao encontrado na SA1: " + cCliFor + "/" + cLoja + " (use F3)")
+            endif
+        else
+            dbSelectArea("SA2")
+            SA2->(dbSetOrder(1))
+            if (SA2->(dbSeek(xFilial("SA2") + PadR(cCliFor, TamSX3("A2_COD")[1]) + PadR(cLoja, TamSX3("A2_LOJA")[1]))))
+                cPartName  := AllTrim(SA2->A2_NOME)
+                cTipoCli   := AllTrim(SA2->A2_TIPO)
+                cStateDest := AllTrim(SA2->A2_EST)
+            else
+                UserException("Fornecedor nao encontrado na SA2: " + cCliFor + "/" + cLoja + " (use F3)")
+            endif
+        endif
+
+        if (!Empty(cStateOver))
+            cStateDest := cStateOver
+        endif
+
+        if (!jParams:HasProperty("items") .or. ValType(jParams["items"]) != "A" .or. Len(jParams["items"]) == 0)
+            UserException("Informe ao menos um item para simulacao.")
+        endif
+        aItemsReq := jParams["items"]
+
+        if (cOpType == "E")
+            aRelImp := MaFisRelImp("MT100", {"SF1", "SD1"})
+            cRotina := "MATA103"
+        else
+            aRelImp := MaFisRelImp("MTR700", {"SC5", "SC6"})
+            cRotina := "MATA410"
+        endif
+
+        MaFisIni( ;
+            PadR(cCliFor, iif(!lUseFornec, TamSX3("A1_COD")[1], TamSX3("A2_COD")[1])), ;
+            PadR(cLoja, iif(!lUseFornec, TamSX3("A1_LOJA")[1], TamSX3("A2_LOJA")[1])), ;
+            cPartType, ;
+            cDocType, ;
+            iif(!lUseFornec, cTipoCli, NIL), ;
+            aRelImp, ;
+            NIL, ;
+            .F., ;
+            "SB1", ;
+            cRotina, ;
+            NIL, ;
+            NIL, ;
+            NIL, ;
+            NIL, ;
+            NIL, ;
+            NIL, ;
+            NIL, ;
+            NIL, ;
+            .F., ;
+            .T., ;
+            NIL, ;
+            NIL, ;
+            NIL, ;
+            NIL, ;
+            dRefDate, ;
+            NIL, ;
+            NIL, ;
+            NIL, ;
+            NIL, ;
+            NIL, ;
+            NIL, ;
+            NIL, ;
+            .T. ;
+        )
+        lFisIni := .T.
+
+        if (!Empty(cStateOver))
+            MaFisAlt(iif(cOpType == "E", "NF_UFORIGEM", "NF_UFDEST"), cStateOver)
+        endif
+
+        dbSelectArea("SB1")
+        SB1->(dbSetOrder(1))
+        dbSelectArea("SF4")
+        SF4->(dbSetOrder(1))
+
+        for nI := 1 to Len(aItemsReq)
+            jItemReq   := aItemsReq[nI]
+            cItemStr   := StrZero(nI, 2)
+            cProdCode  := AllTrim(self:SafeStr(jItemReq["productCode"]))
+            cTES       := AllTrim(self:SafeStr(jItemReq["tes"]))
+            cCFOP      := Upper(AllTrim(self:SafeStr(jItemReq["cfop"])))
+            nQty       := self:SafeNum(jItemReq["quantity"], 1)
+            nPrice     := self:SafeNum(jItemReq["unitPrice"], 0)
+            nFreight   := self:SafeNum(jItemReq["freight"], 0)
+            nInsurance := self:SafeNum(jItemReq["insurance"], 0)
+            nDiscount  := self:SafeNum(jItemReq["discount"], 0)
+            nItemTot   := Round(nQty * nPrice, 2)
+
+            if (nQty <= 0)
+                UserException("Quantidade invalida no item " + cItemStr)
+            endif
+
+            if (!SB1->(dbSeek(xFilial("SB1") + PadR(cProdCode, TamSX3("B1_COD")[1]))))
+                UserException("Produto nao encontrado na SB1: " + cProdCode + " (use F3)")
+            endif
+            cProdDesc := AllTrim(SB1->B1_DESC)
+            cNcm      := iif(SB1->(FieldPos("B1_POSIPI")) > 0, AllTrim(SB1->B1_POSIPI), "")
+            if (!Empty(cNcmOver))
+                cNcm := cNcmOver
+            endif
+
+            if (!Empty(cTES))
+                if (!SF4->(dbSeek(xFilial("SF4") + PadR(cTES, TamSX3("F4_CODIGO")[1]))))
+                    UserException("TES nao encontrada na SF4: " + cTES + " (use F3)")
+                endif
+            endif
+
+            MaFisAdd( ;
+                SB1->B1_COD, ;
+                iif(!Empty(cTES), SF4->F4_CODIGO, ""), ;
+                nQty, ;
+                nPrice, ;
+                nDiscount, ;
+                "", ;
+                "", ;
+                0, ;
+                nFreight, ;
+                0, ;
+                nInsurance, ;
+                0, ;
+                nItemTot, ;
+                0 ;
+            )
+
+            if (!Empty(cCFOP))
+                MaFisAlt("IT_CF", PadR(cCFOP, 5), nI)
+            endif
+            cEffCFOP := AllTrim(self:SafeStr(MaFisRet(nI, "IT_CF")))
+            if (Empty(cEffCFOP))
+                cEffCFOP := cCFOP
+            endif
+            if (!Empty(cNcmOver))
+                try
+                    MaFisAlt("IT_NCM", PadR(cNcmOver, 10), nI)
+                catch oError
+                    if (ValType(oError) == "O")
+                        FreeObj(@oError)
+                    endif
+                endtry
+            endif
+
+            jItemCtx := JsonObject():New()
+            jItemCtx["item"]        := cItemStr
+            jItemCtx["itemNumber"]  := nI
+            jItemCtx["productCode"] := AllTrim(SB1->B1_COD)
+            jItemCtx["productDesc"] := cProdDesc
+            jItemCtx["ncm"]         := cNcm
+            jItemCtx["tes"]         := cTES
+            jItemCtx["cfop"]        := cEffCFOP
+            jItemCtx["docType"]     := cDocType
+            jItemCtx["merch"]       := nItemTot
+            jItemCtx["freight"]     := nFreight
+            jItemCtx["insurance"]   := nInsurance
+            jItemCtx["discount"]    := nDiscount
+
+            aLegTaxes  := self:ExtractLegacyTaxes(nI, cTES, jItemCtx, oInspector)
+            aConfTaxes := self:ExtractConfiguratorTaxes(nI, jItemCtx, oInspector)
+
+            aLegCodes  := Array(0)
+            aConfCodes := Array(0)
+            nItLegTot  := 0
+            nItConfTot := 0
+
+            for nJ := 1 to Len(aLegTaxes)
+                nItLegTot += aLegTaxes[nJ]["value"]
+                nLegTot   += aLegTaxes[nJ]["value"]
+                aAdd(aLegCodes, aLegTaxes[nJ]["code"])
+                aAdd(aTaxesAll, aLegTaxes[nJ])
+            next nJ
+
+            for nJ := 1 to Len(aConfTaxes)
+                nItConfTot += aConfTaxes[nJ]["value"]
+                nConfTot   += aConfTaxes[nJ]["value"]
+                aAdd(aConfCodes, aConfTaxes[nJ]["code"])
+                aAdd(aTaxesAll, aConfTaxes[nJ])
+            next nJ
+
+            nItTaxTot := Round(nItLegTot + nItConfTot, 2)
+            if (Len(aConfCodes) > 0 .and. Len(aLegCodes) > 0)
+                cOriginMode := "BOTH"
+            elseif (Len(aConfCodes) > 0)
+                cOriginMode := "CONFIGURATOR"
+            elseif (Len(aLegCodes) > 0)
+                cOriginMode := "LEGACY"
+            else
+                cOriginMode := "NONE"
+            endif
+
+            nMerchTot += nItemTot
+
+            jItemRes := JsonObject():New()
+            jItemRes["item"]              := cItemStr
+            jItemRes["itemNumber"]        := nI
+            jItemRes["productCode"]       := AllTrim(SB1->B1_COD)
+            jItemRes["productDesc"]       := cProdDesc
+            jItemRes["ncm"]               := cNcm
+            jItemRes["tes"]               := cTES
+            jItemRes["cfop"]              := cEffCFOP
+            jItemRes["quantity"]          := nQty
+            jItemRes["unitPrice"]         := nPrice
+            jItemRes["total"]             := nItemTot
+            jItemRes["configuratorRules"] := aConfCodes
+            jItemRes["legacyTaxes"]       := aLegCodes
+            jItemRes["configuratorTotal"] := Round(nItConfTot, 2)
+            jItemRes["legacyTotal"]       := Round(nItLegTot, 2)
+            jItemRes["totalTaxes"]        := nItTaxTot
+            jItemRes["effectiveRate"]     := iif(nItemTot > 0, Round((nItTaxTot / nItemTot) * 100, 2), 0)
+            jItemRes["originMode"]        := cOriginMode
+            aAdd(aItemsRes, jItemRes)
+
+            FreeObj(@jItemCtx)
+            aSize(aLegTaxes, 0)
+            aSize(aConfTaxes, 0)
+        next nI
+
+        nTaxTot := Round(nLegTot + nConfTot, 2)
+        if (nMerchTot > 0)
+            nEffRate := Round((nTaxTot / nMerchTot) * 100, 2)
+        endif
+
+        jSummary := JsonObject():New()
+        jSummary["merchandiseTotal"]     := Round(nMerchTot, 2)
+        jSummary["legacyTaxTotal"]       := Round(nLegTot, 2)
+        jSummary["configuratorTaxTotal"] := Round(nConfTot, 2)
+        jSummary["totalTaxes"]           := nTaxTot
+        jSummary["effectiveRate"]        := nEffRate
+        jSummary["netTotal"]             := Round(nMerchTot + nTaxTot, 2)
+
+        jResp["context"] := JsonObject():New()
+        jResp["context"]["branch"]           := AllTrim(cBranch)
+        jResp["context"]["operationType"]    := cOpType
+        jResp["context"]["docType"]          := cDocType
+        jResp["context"]["participantType"]  := cPartType
+        jResp["context"]["routine"]          := cRotina
+        jResp["context"]["referenceDate"]    := DToS(dRefDate)
+        jResp["context"]["participantCode"]  := cCliFor
+        jResp["context"]["participantStore"] := cLoja
+        jResp["context"]["participantName"]  := cPartName
+        jResp["context"]["stateDest"]        := cStateDest
+        jResp["summary"] := jSummary
+        jResp["items"]   := aItemsRes
+        jResp["taxes"]   := aTaxesAll
+
+        oAuditor := WebExTaxMatchAuditor():New()
+        jResp["xray"] := oAuditor:Audit(jResp["context"], aItemsRes)
+        FreeObj(@oAuditor)
+
+    catch oError
+        cErrMsg := self:SafeStr(oError:Description)
+        if (ValType(oError) == "O")
+            FreeObj(@oError)
+        endif
+        if (lFisIni)
+            MaFisEnd()
+            lFisIni := .F.
+        endif
+        UserException(cErrMsg)
+    finally
+        if (ValType(oInspector) == "O")
+            FreeObj(@oInspector)
+        endif
+        if (lFisIni)
+            MaFisEnd()
+            lFisIni := .F.
+        endif
+        if (lFisSaved .and. FindFunction("MaFisRestore"))
+            MaFisRestore()
+            lFisSaved := .F.
+        endif
+        if (Type("cFilAnt") == "C")
+            cFilAnt := cFilBack
+        endif
+        if (Type("dDataBase") == "D")
+            dDataBase := dDataBack
+        endif
+        if (Len(aAreaSF4) > 0)
+            RestArea(aAreaSF4)
+            FWFreeArray(@aAreaSF4)
+        endif
+        if (Len(aAreaSB1) > 0)
+            RestArea(aAreaSB1)
+            FWFreeArray(@aAreaSB1)
+        endif
+        if (Len(aAreaSA2) > 0)
+            RestArea(aAreaSA2)
+            FWFreeArray(@aAreaSA2)
+        endif
+        if (Len(aAreaSA1) > 0)
+            RestArea(aAreaSA1)
+            FWFreeArray(@aAreaSA1)
+        endif
+        RestArea(aArea)
+        FWFreeArray(@aArea)
+        if (lSaveInter .and. FindFunction("RestInter"))
+            RestInter()
+            lSaveInter := .F.
+        endif
+    endtry
+
+return(jResp)
+
+method ExtractLegacyTaxes(nItem, cTES, jItemCtx, oInspector) class WebExTaxDryRunEngine
+
+    local aDefs   as array
+    local aResult as array
+    local cCode   as character
+    local cDesc   as character
+    local jMem    as json
+    local nBase   as numeric
+    local nI      as numeric
+    local nRate   as numeric
+    local nVal    as numeric
+
+    paramtype 1 var nItem      as numeric
+    paramtype 2 var cTES       as character optional default ""
+    paramtype 3 var jItemCtx   as json optional
+    paramtype 4 var oInspector as object optional
+
+    aResult := Array(0)
+    aDefs   := { ;
+        {"ICMS",    "ICMS (Legado TES)",      "IT_BASEICM", "IT_ALIQICM", "IT_VALICM"}, ;
+        {"ICMS-ST", "ICMS ST (Legado TES)",   "IT_BASESOL", "IT_ALIQSOL", "IT_VALSOL"}, ;
+        {"IPI",     "IPI (Legado TES)",       "IT_BASEIPI", "IT_ALIQIPI", "IT_VALIPI"}, ;
+        {"PIS",     "PIS (Legado TES)",       "IT_BASEPS2", "IT_ALIQPS2", "IT_VALPS2"}, ;
+        {"COFINS",  "COFINS (Legado TES)",    "IT_BASECF2", "IT_ALIQCF2", "IT_VALCF2"}, ;
+        {"ISS",     "ISS (Legado TES)",       "IT_BASEISS", "IT_ALIQISS", "IT_VALISS"} ;
+    }
+
+    for nI := 1 to Len(aDefs)
+        cCode := aDefs[nI][1]
+        cDesc := aDefs[nI][2]
+        nBase := self:SafeNum(MaFisRet(nItem, aDefs[nI][3]), 0)
+        nRate := self:SafeNum(MaFisRet(nItem, aDefs[nI][4]), 0)
+        nVal  := self:SafeNum(MaFisRet(nItem, aDefs[nI][5]), 0)
+
+        if (nVal > 0 .or. nBase > 0)
+            jMem := iif(ValType(oInspector) == "O", oInspector:BuildLegacyMemory(nItem, cCode, cTES, nBase, nRate, nVal, jItemCtx), NIL)
+            self:AddTaxRow(@aResult, "LEGACY", cCode, cDesc, nBase, nRate, nVal, jItemCtx, jMem)
+        endif
+    next nI
+
+    nVal := self:SafeNum(MaFisRet(nItem, "IT_DIFAL"), 0)
+    if (nVal > 0)
+        nBase := self:SafeNum(MaFisRet(nItem, "IT_BASEICM"), 0)
+        nRate := iif(nBase > 0, Round((nVal / nBase) * 100, 2), 0)
+        jMem  := iif(ValType(oInspector) == "O", oInspector:BuildLegacyMemory(nItem, "DIFAL", cTES, nBase, nRate, nVal, jItemCtx), NIL)
+        self:AddTaxRow(@aResult, "LEGACY", "DIFAL", "DIFAL (Legado TES)", nBase, nRate, nVal, jItemCtx, jMem)
+    endif
+
+    FWFreeArray(@aDefs)
+
+return(aResult)
+
+method ExtractConfiguratorTaxes(nItem, jItemCtx, oInspector) class WebExTaxDryRunEngine
+
+    local aResult  as array
+    local aRow     as array
+    local aTribGen as array
+    local cCode    as character
+    local cDesc    as character
+    local jMem     as json
+    local nBase    as numeric
+    local nI       as numeric
+    local nRate    as numeric
+    local nVal     as numeric
+    local oError   as object
+    local xRet     as variant
+
+    paramtype 1 var nItem      as numeric
+    paramtype 2 var jItemCtx   as json optional
+    paramtype 3 var oInspector as object optional
+
+    aResult := Array(0)
+
+    try
+        xRet := MaFisRet(nItem, "IT_TRIBGEN")
+        if (ValType(xRet) == "A")
+            aTribGen := xRet
+            for nI := 1 to Len(aTribGen)
+                if (ValType(aTribGen[nI]) == "A" .and. Len(aTribGen[nI]) >= 1)
+                    aRow  := aTribGen[nI]
+                    cCode := AllTrim(self:SafeStr(aRow[1]))
+                    if (Empty(cCode))
+                        loop
+                    endif
+                    cDesc := "Regra Configurador (F2B)"
+
+                    nBase := self:SafeNum(MaFisRet(nItem, "IT_TRIBGEN", {cCode, "TG_IT_BASE"}), 0)
+                    nRate := self:SafeNum(MaFisRet(nItem, "IT_TRIBGEN", {cCode, "TG_IT_ALIQUOTA"}), 0)
+                    nVal  := self:SafeNum(MaFisRet(nItem, "IT_TRIBGEN", {cCode, "TG_IT_VALOR"}), 0)
+
+                    if (nBase == 0 .and. nVal == 0 .and. Len(aRow) >= 4)
+                        nBase := self:SafeNum(aRow[2], 0)
+                        nRate := self:SafeNum(aRow[3], 0)
+                        nVal  := self:SafeNum(aRow[4], 0)
+                    endif
+
+                    if (nVal > 0 .or. nBase > 0 .or. nRate > 0)
+                        jMem := iif(ValType(oInspector) == "O", oInspector:BuildConfiguratorMemory(nItem, cCode, nBase, nRate, nVal, jItemCtx), NIL)
+                        if (ValType(jMem) == "J" .and. jMem:HasProperty("ruleDescription") .and. !Empty(jMem["ruleDescription"]))
+                            cDesc := jMem["ruleDescription"]
+                        endif
+                        self:AddTaxRow(@aResult, "CONFIGURATOR", cCode, cDesc, nBase, nRate, nVal, jItemCtx, jMem)
+                    endif
+                endif
+            next nI
+        endif
+    catch oError
+        ConOut("[WebExTaxStudio][ExtractConfiguratorTaxes] Aviso: " + self:SafeStr(oError:Description))
+        if (ValType(oError) == "O")
+            FreeObj(@oError)
+        endif
+    endtry
+
+return(aResult)
+
+method AddTaxRow(aList, cOrigin, cCode, cDesc, nBase, nRate, nValue, jItemCtx, jMemory) class WebExTaxDryRunEngine
+
+    local cItem as character
+    local jRow  as json
+
+    paramtype 1 var aList    as array
+    paramtype 2 var cOrigin  as character
+    paramtype 3 var cCode    as character
+    paramtype 4 var cDesc    as character
+    paramtype 5 var nBase    as numeric
+    paramtype 6 var nRate    as numeric
+    paramtype 7 var nValue   as numeric
+    paramtype 8 var jItemCtx as json optional
+    paramtype 9 var jMemory  as json optional
+
+    cItem := iif(ValType(jItemCtx) == "J" .and. jItemCtx:HasProperty("item"), jItemCtx["item"], "01")
+
+    jRow := JsonObject():New()
+    jRow["origin"]      := cOrigin
+    jRow["code"]        := cCode
+    jRow["description"] := cDesc
+    jRow["base"]        := Round(nBase, 2)
+    jRow["rate"]        := Round(nRate, 4)
+    jRow["value"]       := Round(nValue, 2)
+    jRow["item"]        := cItem
+    jRow["productCode"] := iif(ValType(jItemCtx) == "J" .and. jItemCtx:HasProperty("productCode"), jItemCtx["productCode"], "")
+    jRow["productDesc"] := iif(ValType(jItemCtx) == "J" .and. jItemCtx:HasProperty("productDesc"), jItemCtx["productDesc"], "")
+    jRow["tes"]         := iif(ValType(jItemCtx) == "J" .and. jItemCtx:HasProperty("tes"), jItemCtx["tes"], "")
+    jRow["cfop"]        := iif(ValType(jItemCtx) == "J" .and. jItemCtx:HasProperty("cfop"), jItemCtx["cfop"], "")
+    jRow["ncm"]         := iif(ValType(jItemCtx) == "J" .and. jItemCtx:HasProperty("ncm"), jItemCtx["ncm"], "")
+    jRow["info"]        := "Item " + cItem
+    if (ValType(jMemory) == "J")
+        jRow["memory"]  := jMemory
+    endif
+
+    aAdd(aList, jRow)
+
+return(.T.)
+
+method SafeStr(xVal) class WebExTaxDryRunEngine
+
+    local cRet as character
+
+    if (ValType(xVal) == "C")
+        cRet := xVal
+    elseif (xVal == NIL)
+        cRet := ""
+    else
+        cRet := cValToChar(xVal)
+    endif
+
+return(cRet)
+
+method SafeNum(xVal, nDefault) class WebExTaxDryRunEngine
+
+    local cTxt as character
+    local nRet as numeric
+
+    paramtype 2 var nDefault as numeric optional default 0
+
+    if (ValType(xVal) == "N")
+        nRet := xVal
+    elseif (ValType(xVal) == "C")
+        cTxt := AllTrim(xVal)
+        if ("," $ cTxt)
+            cTxt := StrTran(cTxt, ".", "")
+            cTxt := StrTran(cTxt, ",", ".")
+        endif
+        nRet := Val(cTxt)
+    else
+        nRet := nDefault
+    endif
+
+return(nRet)
+
+method ParseDate(cDateStr, dFallback) class WebExTaxDryRunEngine
+
+    local cClean as character
+    local cRaw   as character
+    local dRet   as date
+
+    paramtype 1 var cDateStr  as character optional default ""
+    paramtype 2 var dFallback as date      optional default Date()
+
+    cRaw := AllTrim(cDateStr)
+    dRet := dFallback
+
+    if ("/" $ cRaw .and. Len(cRaw) == 10)
+        dRet := SToD(SubStr(cRaw, 7, 4) + SubStr(cRaw, 4, 2) + SubStr(cRaw, 1, 2))
+    elseif ("-" $ cRaw .and. Len(cRaw) == 10)
+        dRet := SToD(SubStr(cRaw, 1, 4) + SubStr(cRaw, 6, 2) + SubStr(cRaw, 9, 2))
+    else
+        cClean := StrTran(StrTran(cRaw, "-", ""), "/", "")
+        if (Len(cClean) == 8)
+            dRet := SToD(cClean)
+        endif
+    endif
+
+    if (Empty(dRet))
+        dRet := dFallback
+    endif
+
+return(dRet)

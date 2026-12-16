@@ -1,0 +1,435 @@
+#include "fw.webex.th"
+#include "fw.webex.tax.studio.th"
+
+namespace FWWebEx.TaxStudio
+
+class WebExTaxFormulaInspector
+
+    public method New() as object
+    public method BuildConfiguratorMemory(nItem as numeric, cRuleCode as character, nBase as numeric, nRate as numeric, nVal as numeric, jItemCtx as json) as json
+    public method BuildLegacyMemory(nItem as numeric, cTaxCode as character, cTES as character, nBase as numeric, nRate as numeric, nVal as numeric, jItemCtx as json) as json
+
+    private method AddStep(aSteps as array, nSeq as numeric, cLabel as character, cRef as character, cValue as character) as logical
+    private method AddFormulaNode(aTree as array, cRole as character, cCode as character, cFormula as character, cResolved as character) as logical
+    private method SafeField(cAlias as character, cField as character) as variant
+    private method SafeCtx(jCtx as json, cKey as character, xDef as variant) as variant
+    private method ReadCinFormula(cCode as character) as character
+    private method FmtNum(nVal as numeric, nDec as numeric) as character
+
+endclass
+
+method New() class WebExTaxFormulaInspector
+return(self)
+
+method BuildConfiguratorMemory(nItem, cRuleCode, nBase, nRate, nVal, jItemCtx) class WebExTaxFormulaInspector
+
+    local aArea     as array
+    local aDiag     as array
+    local aSteps    as array
+    local aTree     as array
+    local cBaseCode as character
+    local cBaseForm as character
+    local cCFOP     as character
+    local cDocType  as character
+    local cNcm      as character
+    local cPerfOd   as character
+    local cPerfOp   as character
+    local cPerfPa   as character
+    local cPerfPr   as character
+    local cProd     as character
+    local cProdDesc as character
+    local cRateCode as character
+    local cRateForm as character
+    local cRuleDesc as character
+    local cTES      as character
+    local cTribCode as character
+    local cVigFim   as character
+    local cVigIni   as character
+    local jCascade  as json
+    local jKeys     as json
+    local jMem      as json
+    local lCascade  as logical
+    local nDiffBase as numeric
+    local nDisc     as numeric
+    local nFreight  as numeric
+    local nIns      as numeric
+    local nMerch    as numeric
+    local oError    as object
+
+    paramtype 1 var nItem     as numeric
+    paramtype 2 var cRuleCode as character
+    paramtype 3 var nBase     as numeric
+    paramtype 4 var nRate     as numeric
+    paramtype 5 var nVal      as numeric
+    paramtype 6 var jItemCtx  as json optional
+
+    aArea     := GetArea()
+    aDiag     := Array(0)
+    aSteps    := Array(0)
+    aTree     := Array(0)
+    cRuleDesc := "Regra Configurador (F2B)"
+    cBaseCode := ""
+    cRateCode := ""
+    cTribCode := ""
+    cBaseForm := ""
+    cRateForm := ""
+    cPerfOd   := ""
+    cPerfPa   := ""
+    cPerfPr   := ""
+    cPerfOp   := ""
+    cVigIni   := ""
+    cVigFim   := ""
+    cProd     := AllTrim(cValToChar(self:SafeCtx(jItemCtx, "productCode", "")))
+    cProdDesc := AllTrim(cValToChar(self:SafeCtx(jItemCtx, "productDesc", "")))
+    cNcm      := AllTrim(cValToChar(self:SafeCtx(jItemCtx, "ncm", "")))
+    cTES      := AllTrim(cValToChar(self:SafeCtx(jItemCtx, "tes", "")))
+    cCFOP     := AllTrim(cValToChar(self:SafeCtx(jItemCtx, "cfop", "")))
+    cDocType  := AllTrim(cValToChar(self:SafeCtx(jItemCtx, "docType", "N")))
+    nMerch    := self:SafeCtx(jItemCtx, "merch", 0)
+    nFreight  := self:SafeCtx(jItemCtx, "freight", 0)
+    nIns      := self:SafeCtx(jItemCtx, "insurance", 0)
+    nDisc     := self:SafeCtx(jItemCtx, "discount", 0)
+
+    try
+        if (FWAliasInDic("F2B"))
+            dbSelectArea("F2B")
+            F2B->(dbSetOrder(1))
+            if (F2B->(dbSeek(xFilial("F2B") + PadR(cRuleCode, TamSX3("F2B_REGRA")[1]))))
+                cRuleDesc := AllTrim(cValToChar(self:SafeField("F2B", "F2B_DESC")))
+                cBaseCode := AllTrim(cValToChar(self:SafeField("F2B", "F2B_RBASE")))
+                cRateCode := AllTrim(cValToChar(self:SafeField("F2B", "F2B_RALIQ")))
+                cTribCode := AllTrim(cValToChar(self:SafeField("F2B", "F2B_TRIB")))
+                cPerfOd   := AllTrim(cValToChar(self:SafeField("F2B", "F2B_PERFOD")))
+                cPerfPa   := AllTrim(cValToChar(self:SafeField("F2B", "F2B_PERFPA")))
+                cPerfPr   := AllTrim(cValToChar(self:SafeField("F2B", "F2B_PERFPR")))
+                cPerfOp   := AllTrim(cValToChar(self:SafeField("F2B", "F2B_PERFOP")))
+                cVigIni   := AllTrim(cValToChar(self:SafeField("F2B", "F2B_VIGINI")))
+                cVigFim   := AllTrim(cValToChar(self:SafeField("F2B", "F2B_VIGFIM")))
+            endif
+        endif
+
+        if (!Empty(cBaseCode))
+            cBaseForm := self:ReadCinFormula(cBaseCode)
+        endif
+        if (!Empty(cRateCode))
+            cRateForm := self:ReadCinFormula(cRateCode)
+        endif
+    catch oError
+        if (ValType(oError) == "O")
+            FreeObj(@oError)
+        endif
+    endtry
+
+    if (Empty(cRuleDesc))
+        cRuleDesc := "Regra Configurador (F2B)"
+    endif
+    if (Empty(cBaseForm))
+        cBaseForm := "O:VAL_MERCADORIA + O:FRETE + O:SEGURO - O:DESCONTO"
+    endif
+
+    self:AddFormulaNode(@aTree, "Base de Calculo (F27 / CIN)", iif(Empty(cBaseCode), "PADRAO", cBaseCode), cBaseForm, "R$ " + self:FmtNum(nBase, 2))
+    if (!Empty(cRateCode) .or. !Empty(cRateForm))
+        self:AddFormulaNode(@aTree, "Aliquota (F28 / CIN)", iif(Empty(cRateCode), "PADRAO", cRateCode), iif(Empty(cRateForm), "ALIQUOTA_DIRETA", cRateForm), self:FmtNum(nRate, 4) + "%")
+    endif
+
+    nDiffBase := Round(nBase - (nMerch + nFreight + nIns - nDisc), 2)
+    lCascade  := (Abs(nDiffBase) > 0.009)
+
+    jCascade := JsonObject():New()
+    jCascade["hasCascade"] := lCascade
+    jCascade["baseDelta"]  := nDiffBase
+    jCascade["summary"]    := iif(lCascade, "Base difere em " + self:FmtNum(nDiffBase, 2) + " em relacao a Mercadoria + Acrescimos - Desconto (possivel efeito cascata / base dupla).", "Base alinhada diretamente a mercadoria/operacao sem acrescimo em cascata.")
+
+    aAdd(aDiag, "Origem: Configurador de Tributos (FISA170 / F2B) | Tipo Doc: " + cDocType + iif(!Empty(cCFOP), " | CFOP: " + cCFOP, "") + ".")
+    aAdd(aDiag, "Item " + StrZero(nItem, 2) + " | Produto: " + cProd + iif(!Empty(cProdDesc), " - " + cProdDesc, "") + iif(!Empty(cNcm), " | NCM: " + cNcm, "") + iif(!Empty(cTES), " | TES: " + cTES, ""))
+    if (!Empty(cPerfOd) .or. !Empty(cPerfPa) .or. !Empty(cPerfPr) .or. !Empty(cPerfOp))
+        aAdd(aDiag, "Perfis F2B que deram match: Origem/Dest (F20)=" + iif(Empty(cPerfOd), "-", cPerfOd) + " | Participante (F21)=" + iif(Empty(cPerfPa), "-", cPerfPa) + " | Produto (F22)=" + iif(Empty(cPerfPr), "-", cPerfPr) + " | Operacao (F23)=" + iif(Empty(cPerfOp), "-", cPerfOp) + ".")
+    endif
+    if (!Empty(cVigIni) .or. !Empty(cVigFim))
+        aAdd(aDiag, "Vigencia da regra F2B: " + iif(Empty(cVigIni), "-", cVigIni) + " ate " + iif(Empty(cVigFim), "aberto", cVigFim) + ".")
+    endif
+    if (lCascade)
+        aAdd(aDiag, "Efeito Cascata / Ajuste de Base: " + jCascade["summary"])
+    endif
+    if (nBase == 0 .and. nVal > 0)
+        aAdd(aDiag, "Aviso: Valor calculado com Base zerada (possivel regra de pauta/valor fixo ou formula customizada na CIN).")
+    endif
+
+    self:AddStep(@aSteps, 1, "Valor da Mercadoria (Item " + StrZero(nItem, 2) + ")", "IT_VALMERC", "R$ " + self:FmtNum(nMerch, 2))
+    self:AddStep(@aSteps, 2, "(+) Frete / (+) Seguro / (-) Desconto", "IT_FRETE / IT_SEGURO / IT_DESCONTO", "R$ " + self:FmtNum(nFreight + nIns - nDisc, 2))
+    self:AddStep(@aSteps, 3, "Base de Calculo Aplicada", iif(Empty(cBaseCode), "TG_IT_BASE", "F27: " + cBaseCode + " / TG_IT_BASE"), "R$ " + self:FmtNum(nBase, 2))
+    self:AddStep(@aSteps, 4, "Aliquota Aplicada", iif(Empty(cRateCode), "TG_IT_ALIQUOTA", "F28: " + cRateCode + " / TG_IT_ALIQUOTA"), self:FmtNum(nRate, 4) + "%")
+    self:AddStep(@aSteps, 5, "Valor Final do Tributo", "TG_IT_VALOR", "R$ " + self:FmtNum(nVal, 2))
+
+    jKeys := JsonObject():New()
+    jKeys["item"]          := StrZero(nItem, 2)
+    jKeys["produto"]       := cProd
+    jKeys["ncm"]           := cNcm
+    jKeys["tes"]           := cTES
+    jKeys["cfop"]          := cCFOP
+    jKeys["tipoDoc"]       := cDocType
+    jKeys["regraF2B"]      := AllTrim(cRuleCode)
+    jKeys["tributoF2E"]    := cTribCode
+    jKeys["regraBaseF27"]  := cBaseCode
+    jKeys["regraAliqF28"]  := cRateCode
+    jKeys["perfilOD_F20"]  := cPerfOd
+    jKeys["perfilPar_F21"] := cPerfPa
+    jKeys["perfilPrd_F22"] := cPerfPr
+    jKeys["perfilOpe_F23"] := cPerfOp
+
+    jMem := JsonObject():New()
+    jMem["origin"]          := "CONFIGURATOR"
+    jMem["ruleDescription"] := cRuleDesc
+    jMem["symbolicFormula"] := "Base = (" + cBaseForm + ") | Valor = Base * Aliquota" + iif(!Empty(cRateForm), " [" + cRateForm + "]", "")
+    jMem["resolvedFormula"] := "Base = R$ " + self:FmtNum(nBase, 2) + " | Aliquota = " + self:FmtNum(nRate, 4) + "% | Valor = R$ " + self:FmtNum(nVal, 2)
+    jMem["keys"]            := jKeys
+    jMem["cascade"]         := jCascade
+    jMem["formulaTree"]     := aTree
+    jMem["diagnostics"]     := aDiag
+    jMem["steps"]           := aSteps
+
+    RestArea(aArea)
+    FWFreeArray(@aArea)
+
+return(jMem)
+
+method BuildLegacyMemory(nItem, cTaxCode, cTES, nBase, nRate, nVal, jItemCtx) class WebExTaxFormulaInspector
+
+    local aArea     as array
+    local aDiag     as array
+    local aSteps    as array
+    local aTree     as array
+    local cCFOP     as character
+    local cDocType  as character
+    local cF4Cf     as character
+    local cF4Icm    as character
+    local cF4Ipi    as character
+    local cF4Iss    as character
+    local cF4Pis    as character
+    local cNcm      as character
+    local cProd     as character
+    local cProdDesc as character
+    local cSitTrib  as character
+    local cTesDesc  as character
+    local jCascade  as json
+    local jKeys     as json
+    local jMem      as json
+    local lCascade  as logical
+    local nDiffBase as numeric
+    local nDisc     as numeric
+    local nFreight  as numeric
+    local nIns      as numeric
+    local nMerch    as numeric
+    local oError    as object
+
+    paramtype 1 var nItem    as numeric
+    paramtype 2 var cTaxCode as character
+    paramtype 3 var cTES     as character optional default ""
+    paramtype 4 var nBase    as numeric
+    paramtype 5 var nRate    as numeric
+    paramtype 6 var nVal     as numeric
+    paramtype 7 var jItemCtx as json optional
+
+    aArea     := GetArea()
+    aDiag     := Array(0)
+    aSteps    := Array(0)
+    aTree     := Array(0)
+    cF4Cf     := ""
+    cTesDesc  := ""
+    cF4Icm    := ""
+    cF4Ipi    := ""
+    cF4Iss    := ""
+    cF4Pis    := ""
+    cSitTrib  := ""
+    cProd     := AllTrim(cValToChar(self:SafeCtx(jItemCtx, "productCode", "")))
+    cProdDesc := AllTrim(cValToChar(self:SafeCtx(jItemCtx, "productDesc", "")))
+    cNcm      := AllTrim(cValToChar(self:SafeCtx(jItemCtx, "ncm", "")))
+    cCFOP     := AllTrim(cValToChar(self:SafeCtx(jItemCtx, "cfop", "")))
+    cDocType  := AllTrim(cValToChar(self:SafeCtx(jItemCtx, "docType", "N")))
+    nMerch    := self:SafeCtx(jItemCtx, "merch", 0)
+    nFreight  := self:SafeCtx(jItemCtx, "freight", 0)
+    nIns      := self:SafeCtx(jItemCtx, "insurance", 0)
+    nDisc     := self:SafeCtx(jItemCtx, "discount", 0)
+
+    try
+        if (!Empty(cTES) .and. FWAliasInDic("SF4"))
+            dbSelectArea("SF4")
+            SF4->(dbSetOrder(1))
+            if (SF4->(dbSeek(xFilial("SF4") + PadR(cTES, TamSX3("F4_CODIGO")[1]))))
+                cF4Cf    := AllTrim(cValToChar(self:SafeField("SF4", "F4_CF")))
+                cTesDesc := AllTrim(cValToChar(self:SafeField("SF4", "F4_TEXTO")))
+                cF4Icm   := AllTrim(cValToChar(self:SafeField("SF4", "F4_ICM")))
+                cF4Ipi   := AllTrim(cValToChar(self:SafeField("SF4", "F4_IPI")))
+                cF4Iss   := AllTrim(cValToChar(self:SafeField("SF4", "F4_ISS")))
+                cF4Pis   := AllTrim(cValToChar(self:SafeField("SF4", "F4_PISCOF")))
+                cSitTrib := AllTrim(cValToChar(self:SafeField("SF4", "F4_SITTRIB")))
+            endif
+        endif
+    catch oError
+        if (ValType(oError) == "O")
+            FreeObj(@oError)
+        endif
+    endtry
+
+    if (Empty(cCFOP))
+        cCFOP := cF4Cf
+    endif
+
+    self:AddFormulaNode(@aTree, "Base Legado (TES / SF4)", AllTrim(cTES), "Mercadoria + Acrescimos - Descontos/Reducoes", "R$ " + self:FmtNum(nBase, 2))
+    self:AddFormulaNode(@aTree, "Aliquota Legado", cTaxCode, "ALIQUOTA_" + cTaxCode, self:FmtNum(nRate, 4) + "%")
+
+    nDiffBase := Round(nBase - (nMerch + nFreight + nIns - nDisc), 2)
+    lCascade  := (Abs(nDiffBase) > 0.009)
+
+    jCascade := JsonObject():New()
+    jCascade["hasCascade"] := lCascade
+    jCascade["baseDelta"]  := nDiffBase
+    jCascade["summary"]    := iif(lCascade, "Base difere em " + self:FmtNum(nDiffBase, 2) + " em relacao a Mercadoria + Acrescimos - Desconto.", "Base alinhada a mercadoria/operacao.")
+
+    aAdd(aDiag, "Origem: Motor Classico MATXFIS dirigido pela TES " + iif(Empty(cTES), "(nao informada)", AllTrim(cTES)) + iif(!Empty(cCFOP), " | CFOP aplicado: " + cCFOP, "") + " | Tipo Doc: " + cDocType + ".")
+    aAdd(aDiag, "Item " + StrZero(nItem, 2) + " | Produto: " + cProd + iif(!Empty(cProdDesc), " - " + cProdDesc, "") + iif(!Empty(cNcm), " | NCM: " + cNcm, ""))
+    if (!Empty(cTES))
+        aAdd(aDiag, "Flags da SF4: F4_ICM=" + iif(Empty(cF4Icm), "-", cF4Icm) + " | F4_IPI=" + iif(Empty(cF4Ipi), "-", cF4Ipi) + " | F4_ISS=" + iif(Empty(cF4Iss), "-", cF4Iss) + " | F4_PISCOF=" + iif(Empty(cF4Pis), "-", cF4Pis) + iif(!Empty(cSitTrib), " | CST=" + cSitTrib, "") + ".")
+    endif
+    if (lCascade)
+        aAdd(aDiag, "Efeito Cascata / Ajuste de Base: " + jCascade["summary"])
+    endif
+    aAdd(aDiag, "Dica de auditoria: se este item deveria tributar via Configurador (F2B), verifique o enquadramento do produto/NCM no Perfil de Produtos (F22) e do CFOP/TES no Perfil de Operacao (F23).")
+
+    self:AddStep(@aSteps, 1, "Valor da Mercadoria (Item " + StrZero(nItem, 2) + ")", "IT_VALMERC", "R$ " + self:FmtNum(nMerch, 2))
+    self:AddStep(@aSteps, 2, "(+) Frete / (+) Seguro / (-) Desconto", "IT_FRETE / IT_SEGURO / IT_DESCONTO", "R$ " + self:FmtNum(nFreight + nIns - nDisc, 2))
+    self:AddStep(@aSteps, 3, "Base de Calculo (" + cTaxCode + ")", "MATXFIS / TES " + AllTrim(cTES) + iif(!Empty(cCFOP), " / CFOP " + cCFOP, ""), "R$ " + self:FmtNum(nBase, 2))
+    self:AddStep(@aSteps, 4, "Aliquota Aplicada", "MATXFIS / SF4", self:FmtNum(nRate, 4) + "%")
+    self:AddStep(@aSteps, 5, "Valor Final (" + cTaxCode + ")", "MaFisRet", "R$ " + self:FmtNum(nVal, 2))
+
+    jKeys := JsonObject():New()
+    jKeys["item"]       := StrZero(nItem, 2)
+    jKeys["produto"]    := cProd
+    jKeys["ncm"]        := cNcm
+    jKeys["tesSF4"]     := AllTrim(cTES)
+    jKeys["cfop"]       := cCFOP
+    jKeys["tipoDoc"]    := cDocType
+    jKeys["finalidade"] := cTesDesc
+    jKeys["f4Icm"]      := cF4Icm
+    jKeys["f4Ipi"]      := cF4Ipi
+    jKeys["f4Iss"]      := cF4Iss
+    jKeys["f4PisCof"]   := cF4Pis
+
+    jMem := JsonObject():New()
+    jMem["origin"]          := "LEGACY"
+    jMem["ruleDescription"] := cTaxCode + " via TES " + AllTrim(cTES) + iif(!Empty(cTesDesc), " (" + cTesDesc + ")", "")
+    jMem["symbolicFormula"] := "Base_" + cTaxCode + " = Mercadoria + Acrescimos - Descontos/Reducoes | Valor = Base * Aliquota"
+    jMem["resolvedFormula"] := "R$ " + self:FmtNum(nBase, 2) + " * " + self:FmtNum(nRate, 4) + "% = R$ " + self:FmtNum(nVal, 2)
+    jMem["keys"]            := jKeys
+    jMem["cascade"]         := jCascade
+    jMem["formulaTree"]     := aTree
+    jMem["diagnostics"]     := aDiag
+    jMem["steps"]           := aSteps
+
+    RestArea(aArea)
+    FWFreeArray(@aArea)
+
+return(jMem)
+
+method AddStep(aSteps, nSeq, cLabel, cRef, cValue) class WebExTaxFormulaInspector
+    local jStep as json
+
+    paramtype 1 var aSteps as array
+    paramtype 2 var nSeq   as numeric
+    paramtype 3 var cLabel as character
+    paramtype 4 var cRef   as character
+    paramtype 5 var cValue as character
+
+    jStep := JsonObject():New()
+    jStep["step"]  := nSeq
+    jStep["label"] := cLabel
+    jStep["ref"]   := cRef
+    jStep["value"] := cValue
+    aAdd(aSteps, jStep)
+return(.T.)
+
+method AddFormulaNode(aTree, cRole, cCode, cFormula, cResolved) class WebExTaxFormulaInspector
+    local jNode as json
+
+    paramtype 1 var aTree     as array
+    paramtype 2 var cRole     as character
+    paramtype 3 var cCode     as character
+    paramtype 4 var cFormula  as character
+    paramtype 5 var cResolved as character
+
+    jNode := JsonObject():New()
+    jNode["role"]     := cRole
+    jNode["code"]     := cCode
+    jNode["formula"]  := cFormula
+    jNode["resolved"] := cResolved
+    aAdd(aTree, jNode)
+return(.T.)
+
+method SafeField(cAlias, cField) class WebExTaxFormulaInspector
+    local nPos as numeric
+    local xVal as variant
+
+    paramtype 1 var cAlias as character
+    paramtype 2 var cField as character
+
+    nPos := (cAlias)->(FieldPos(cField))
+    if (nPos > 0)
+        xVal := (cAlias)->(FieldGet(nPos))
+        if (ValType(xVal) == "D")
+            return(iif(Empty(xVal), "", DToC(xVal)))
+        endif
+        return(xVal)
+    endif
+return("")
+
+method SafeCtx(jCtx, cKey, xDef) class WebExTaxFormulaInspector
+    local xRet as variant
+
+    paramtype 2 var cKey as character
+
+    xRet := xDef
+    if (ValType(jCtx) == "J" .and. jCtx:HasProperty(cKey) .and. jCtx[cKey] != NIL)
+        xRet := jCtx[cKey]
+    endif
+return(xRet)
+
+method ReadCinFormula(cCode) class WebExTaxFormulaInspector
+    local aArea as array
+    local cForm as character
+    local oErr  as object
+
+    paramtype 1 var cCode as character
+
+    aArea := GetArea()
+    cForm := ""
+
+    try
+        if (!Empty(cCode) .and. FWAliasInDic("CIN"))
+            dbSelectArea("CIN")
+            CIN->(dbSetOrder(1))
+            if (CIN->(dbSeek(xFilial("CIN") + PadR(cCode, TamSX3("CIN_CODIGO")[1]))))
+                cForm := AllTrim(cValToChar(self:SafeField("CIN", "CIN_FORMUL")))
+                if (Empty(cForm))
+                    cForm := AllTrim(cValToChar(self:SafeField("CIN", "CIN_FORM")))
+                endif
+            endif
+        endif
+    catch oErr
+        if (ValType(oErr) == "O")
+            FreeObj(@oErr)
+        endif
+    endtry
+
+    RestArea(aArea)
+    FWFreeArray(@aArea)
+return(cForm)
+
+method FmtNum(nVal, nDec) class WebExTaxFormulaInspector
+    local cStr as character
+
+    paramtype 1 var nVal as numeric optional default 0
+    paramtype 2 var nDec as numeric optional default 2
+
+    cStr := AllTrim(Str(Round(nVal, nDec), 18, nDec))
+    cStr := StrTran(cStr, ".", ",")
+return(cStr)

@@ -1,0 +1,456 @@
+#include "fw.webex.th"
+#include "fw.webex.tax.studio.th"
+
+namespace FWWebEx.TaxStudio
+
+/*
+    WebExTaxScenarioBuilder (Simulacao Dinamica: Por Regra F2B & Em Lote)
+    Servicos 100% Read-Only para:
+    1) BuildFromRule(cRuleCode, cProdMode, cCustomProd, cOpType, cDocType):
+       Le F2B e os perfis F21/F22/F23/F24 e monta um cenario pronto
+       com participante compativel e produto vinculado (MATCH) ou
+       nao vinculado (NO_MATCH) a regra F2B selecionada.
+    2) BuildBatchScenario(aProducts, cPartCode, cLoja, cTES, cCFOP, cOpType, cDocType, dRefDate, cStateOver, cNcmOver):
+       Monta o payload consolidado multi-produto / multi-participante
+       para execucao em lote via WebExTaxDryRunEngine.
+*/
+class WebExTaxScenarioBuilder
+
+    public method New() as object
+    public method BuildFromRule(cRuleCode as character, cProdMode as character, cCustomProd as character, cOpType as character, cDocType as character) as json
+    public method ListRulesCatalog() as array
+
+    private method FindMatchingParticipant(cProfPA as character, lUseSupplier as logical) as json
+    private method FindRuleProduct(cProfPR as character, lLinked as logical, cCustomProd as character) as json
+    private method FindRuleCFOP(cProfOP as character) as character
+    private method FindDefaultTES(lEntrada as logical) as character
+    private method SafeField(cAlias as character, cField as character) as variant
+    private method SafeStr(xVal as variant) as character
+    private method SafeSqlLit(cVal as character) as character
+
+endclass
+
+method New() class WebExTaxScenarioBuilder
+return(self)
+
+method ListRulesCatalog() class WebExTaxScenarioBuilder
+    local aArea  as array
+    local aList  as array
+    local cFil   as character
+    local jItem  as json
+    local nCount as numeric
+    local oError as object
+
+    aArea  := GetArea()
+    aList  := Array(0)
+    nCount := 0
+
+    try
+        if (FWAliasInDic("F2B"))
+            dbSelectArea("F2B")
+            F2B->(dbSetOrder(1))
+            cFil := xFilial("F2B")
+            F2B->(dbSeek(cFil))
+            while (F2B->(!Eof()) .and. F2B->F2B_FILIAL == cFil .and. nCount < 200)
+                jItem := JsonObject():New()
+                jItem["code"]   := AllTrim(self:SafeStr(self:SafeField("F2B", "F2B_REGRA")))
+                jItem["desc"]   := AllTrim(self:SafeStr(self:SafeField("F2B", "F2B_DESC")))
+                jItem["trib"]   := AllTrim(self:SafeStr(self:SafeField("F2B", "F2B_TRIB")))
+                jItem["perfOD"] := AllTrim(self:SafeStr(self:SafeField("F2B", "F2B_PERFOD")))
+                jItem["perfPA"] := AllTrim(self:SafeStr(self:SafeField("F2B", "F2B_PERFPA")))
+                jItem["perfPR"] := AllTrim(self:SafeStr(self:SafeField("F2B", "F2B_PERFPR")))
+                jItem["perfOP"] := AllTrim(self:SafeStr(self:SafeField("F2B", "F2B_PERFOP")))
+                if (!Empty(jItem["code"]))
+                    aAdd(aList, jItem)
+                    nCount += 1
+                endif
+                F2B->(dbSkip())
+            enddo
+        endif
+    catch oError
+        if (ValType(oError) == "O")
+            FreeObj(@oError)
+        endif
+    endtry
+
+    RestArea(aArea)
+    FWFreeArray(@aArea)
+return(aList)
+
+method BuildFromRule(cRuleCode, cProdMode, cCustomProd, cOpType, cDocType) class WebExTaxScenarioBuilder
+
+    local aArea      as array
+    local aItems     as array
+    local cCFOP      as character
+    local cDoc       as character
+    local cMode      as character
+    local cOp        as character
+    local cPerfOD    as character
+    local cPerfOP    as character
+    local cPerfPA    as character
+    local cPerfPR    as character
+    local cRule      as character
+    local cRuleDesc  as character
+    local cTES       as character
+    local dVigIni    as date
+    local jItem      as json
+    local jPart      as json
+    local jProd      as json
+    local jRes       as json
+    local lInv       as logical
+    local lLinked    as logical
+    local lUseFornec as logical
+    local oError     as object
+
+    paramtype 1 var cRuleCode   as character optional default ""
+    paramtype 2 var cProdMode   as character optional default "LINKED"
+    paramtype 3 var cCustomProd as character optional default ""
+    paramtype 4 var cOpType     as character optional default "E"
+    paramtype 5 var cDocType    as character optional default "N"
+
+    aArea   := GetArea()
+    aItems  := Array(0)
+    cRule   := Upper(AllTrim(cRuleCode))
+    cMode   := Upper(AllTrim(cProdMode))
+    cOp     := Upper(AllTrim(cOpType))
+    cDoc    := Upper(AllTrim(cDocType))
+    lLinked := (cMode != "UNLINKED")
+
+    if (Empty(cOp) .or. !(cOp $ "S|E"))
+        cOp := "E"
+    endif
+    if (Empty(cDoc) .or. !(cDoc $ "N|D|B"))
+        cDoc := "N"
+    endif
+
+    lInv       := (cDoc $ "D|B")
+    lUseFornec := iif(cOp == "E", !lInv, lInv)
+
+    jRes := JsonObject():New()
+    jRes["ok"] := .F.
+
+    if (Empty(cRule))
+        jRes["message"] := "Informe o codigo da Regra F2B para montar o cenario."
+        RestArea(aArea)
+        FWFreeArray(@aArea)
+        return(jRes)
+    endif
+
+    try
+        if (!FWAliasInDic("F2B"))
+            UserException("Tabela F2B nao disponivel no dicionario.")
+        endif
+
+        dbSelectArea("F2B")
+        F2B->(dbSetOrder(1))
+        if (!F2B->(dbSeek(xFilial("F2B") + PadR(cRule, TamSX3("F2B_REGRA")[1]))))
+            UserException("Regra F2B '" + cRule + "' nao encontrada na filial " + xFilial("F2B") + ".")
+        endif
+
+        cRuleDesc := AllTrim(self:SafeStr(self:SafeField("F2B", "F2B_DESC")))
+        cPerfOD   := AllTrim(self:SafeStr(self:SafeField("F2B", "F2B_PERFOD")))
+        cPerfPA   := AllTrim(self:SafeStr(self:SafeField("F2B", "F2B_PERFPA")))
+        cPerfPR   := AllTrim(self:SafeStr(self:SafeField("F2B", "F2B_PERFPR")))
+        cPerfOP   := AllTrim(self:SafeStr(self:SafeField("F2B", "F2B_PERFOP")))
+        dVigIni   := self:SafeField("F2B", "F2B_VIGINI")
+        if (ValType(dVigIni) != "D" .or. Empty(dVigIni))
+            dVigIni := iif(Type("dDataBase") == "D", dDataBase, Date())
+        endif
+
+        jPart := self:FindMatchingParticipant(cPerfPA, lUseFornec)
+        jProd := self:FindRuleProduct(cPerfPR, lLinked, cCustomProd)
+        cCFOP := self:FindRuleCFOP(cPerfOP)
+        cTES  := self:FindDefaultTES(cOp == "E")
+
+        jItem := JsonObject():New()
+        jItem["item"]        := "01"
+        jItem["productCode"] := jProd["code"]
+        jItem["productDesc"] := jProd["desc"]
+        jItem["tes"]         := cTES
+        jItem["cfop"]        := cCFOP
+        jItem["quantity"]    := 1
+        jItem["unitPrice"]   := jProd["price"]
+        jItem["total"]       := jProd["price"]
+        jItem["freight"]     := 0
+        jItem["insurance"]   := 0
+        jItem["discount"]    := 0
+        aAdd(aItems, jItem)
+
+        jRes["ok"]               := .T.
+        jRes["ruleCode"]         := cRule
+        jRes["ruleDesc"]         := cRuleDesc
+        jRes["productMode"]      := iif(lLinked, "LINKED", "UNLINKED")
+        jRes["operationType"]    := cOp
+        jRes["docType"]          := cDoc
+        jRes["referenceDate"]    := DToS(Max(dVigIni, iif(Type("dDataBase") == "D", dDataBase, Date())))
+        jRes["participantCode"]  := jPart["code"]
+        jRes["participantStore"] := jPart["store"]
+        jRes["participantType"]  := jPart["type"]
+        jRes["participantName"]  := jPart["name"]
+        jRes["profiles"]         := JsonObject():New()
+        jRes["profiles"]["F21_OD"] := cPerfOD
+        jRes["profiles"]["F22_PA"] := cPerfPA
+        jRes["profiles"]["F24_PR"] := cPerfPR
+        jRes["profiles"]["F23_OP"] := cPerfOP
+        jRes["items"]            := aItems
+        jRes["message"]          := "Cenario montado a partir da regra " + cRule + " (" + iif(lLinked, "produto vinculado", "produto nao vinculado") + ")."
+    catch oError
+        jRes["ok"]      := .F.
+        jRes["message"] := self:SafeStr(oError:Description)
+        if (ValType(oError) == "O")
+            FreeObj(@oError)
+        endif
+    endtry
+
+    RestArea(aArea)
+    FWFreeArray(@aArea)
+
+return(jRes)
+
+method FindMatchingParticipant(cProfPA, lUseSupplier) class WebExTaxScenarioBuilder
+    local aRaw     as array
+    local cCode    as character
+    local cLoja    as character
+    local cSql     as character
+    local jPart    as json
+    local oError   as object
+
+    paramtype 1 var cProfPA      as character optional default ""
+    paramtype 2 var lUseSupplier as logical   optional default .T.
+
+    aRaw  := Array(0)
+    cCode := ""
+    cLoja := "01"
+    jPart := JsonObject():New()
+
+    try
+        if (!Empty(cProfPA) .and. FWAliasInDic("F22"))
+            dbSelectArea("F22")
+            if (F22->(FieldPos("F22_CODIGO")) > 0 .and. F22->(FieldPos("F22_CLIFOR")) > 0)
+                cSql := "SELECT F22_CLIFOR" + iif(F22->(FieldPos("F22_LOJA")) > 0, ", F22_LOJA", "") + " FROM " + RetSqlName("F22") + " "
+                cSql += "WHERE F22_FILIAL = '" + xFilial("F22") + "' AND D_E_L_E_T_ = ' ' "
+                cSql += "AND F22_CODIGO = '" + self:SafeSqlLit(cProfPA) + "' AND F22_CLIFOR <> ' ' AND F22_CLIFOR <> 'TODOS'"
+                TCSQLToArr(cSql, @aRaw)
+                if (Len(aRaw) > 0)
+                    cCode := AllTrim(self:SafeStr(aRaw[1][1]))
+                    if (Len(aRaw[1]) >= 2 .and. !Empty(AllTrim(self:SafeStr(aRaw[1][2]))))
+                        cLoja := AllTrim(self:SafeStr(aRaw[1][2]))
+                    endif
+                endif
+            endif
+        endif
+    catch oError
+        if (ValType(oError) == "O")
+            FreeObj(@oError)
+        endif
+    endtry
+    FWFreeArray(@aRaw)
+
+    if (lUseSupplier)
+        dbSelectArea("SA2")
+        SA2->(dbSetOrder(1))
+        if (!Empty(cCode) .and. SA2->(dbSeek(xFilial("SA2") + PadR(cCode, TamSX3("A2_COD")[1]) + PadR(cLoja, TamSX3("A2_LOJA")[1]))))
+            jPart["code"]  := AllTrim(SA2->A2_COD)
+            jPart["store"] := AllTrim(SA2->A2_LOJA)
+            jPart["type"]  := AllTrim(SA2->A2_TIPO)
+            jPart["name"]  := AllTrim(SA2->A2_NOME)
+            return(jPart)
+        endif
+        SA2->(dbSeek(xFilial("SA2")))
+        if (SA2->(!Eof()) .and. SA2->A2_FILIAL == xFilial("SA2"))
+            jPart["code"]  := AllTrim(SA2->A2_COD)
+            jPart["store"] := AllTrim(SA2->A2_LOJA)
+            jPart["type"]  := AllTrim(SA2->A2_TIPO)
+            jPart["name"]  := AllTrim(SA2->A2_NOME)
+            return(jPart)
+        endif
+    else
+        dbSelectArea("SA1")
+        SA1->(dbSetOrder(1))
+        if (!Empty(cCode) .and. SA1->(dbSeek(xFilial("SA1") + PadR(cCode, TamSX3("A1_COD")[1]) + PadR(cLoja, TamSX3("A1_LOJA")[1]))))
+            jPart["code"]  := AllTrim(SA1->A1_COD)
+            jPart["store"] := AllTrim(SA1->A1_LOJA)
+            jPart["type"]  := AllTrim(SA1->A1_TIPO)
+            jPart["name"]  := AllTrim(SA1->A1_NOME)
+            return(jPart)
+        endif
+        SA1->(dbSeek(xFilial("SA1")))
+        if (SA1->(!Eof()) .and. SA1->A1_FILIAL == xFilial("SA1"))
+            jPart["code"]  := AllTrim(SA1->A1_COD)
+            jPart["store"] := AllTrim(SA1->A1_LOJA)
+            jPart["type"]  := AllTrim(SA1->A1_TIPO)
+            jPart["name"]  := AllTrim(SA1->A1_NOME)
+            return(jPart)
+        endif
+    endif
+
+    jPart["code"]  := ""
+    jPart["store"] := "01"
+    jPart["type"]  := "R"
+    jPart["name"]  := ""
+return(jPart)
+
+method FindRuleProduct(cProfPR, lLinked, cCustomProd) class WebExTaxScenarioBuilder
+    local aLinked as array
+    local aRaw    as array
+    local cCode   as character
+    local cCust   as character
+    local cSql    as character
+    local jProd   as json
+    local nI      as numeric
+    local oError  as object
+
+    paramtype 1 var cProfPR     as character optional default ""
+    paramtype 2 var lLinked     as logical   optional default .T.
+    paramtype 3 var cCustomProd as character optional default ""
+
+    aLinked := Array(0)
+    aRaw    := Array(0)
+    cCust   := AllTrim(cCustomProd)
+    jProd   := JsonObject():New()
+
+    try
+        if (!Empty(cProfPR) .and. FWAliasInDic("F24"))
+            dbSelectArea("F24")
+            if (F24->(FieldPos("F24_CODIGO")) > 0 .and. F24->(FieldPos("F24_CDPROD")) > 0)
+                cSql := "SELECT F24_CDPROD FROM " + RetSqlName("F24") + " "
+                cSql += "WHERE F24_FILIAL = '" + xFilial("F24") + "' AND D_E_L_E_T_ = ' ' "
+                cSql += "AND F24_CODIGO = '" + self:SafeSqlLit(cProfPR) + "' AND F24_CDPROD <> ' ' AND F24_CDPROD <> 'TODOS'"
+                TCSQLToArr(cSql, @aRaw)
+                for nI := 1 to Len(aRaw)
+                    aAdd(aLinked, Upper(AllTrim(self:SafeStr(aRaw[nI][1]))))
+                next nI
+            endif
+        endif
+    catch oError
+        if (ValType(oError) == "O")
+            FreeObj(@oError)
+        endif
+    endtry
+    FWFreeArray(@aRaw)
+
+    dbSelectArea("SB1")
+    SB1->(dbSetOrder(1))
+
+    // If user explicitly picked a product, honor it
+    if (!Empty(cCust) .and. SB1->(dbSeek(xFilial("SB1") + PadR(cCust, TamSX3("B1_COD")[1]))))
+        jProd["code"]  := AllTrim(SB1->B1_COD)
+        jProd["desc"]  := AllTrim(SB1->B1_DESC)
+        jProd["price"] := iif(SB1->B1_PRV1 > 0, SB1->B1_PRV1, 1000.00)
+        FWFreeArray(@aLinked)
+        return(jProd)
+    endif
+
+    if (lLinked)
+        for nI := 1 to Len(aLinked)
+            cCode := aLinked[nI]
+            if (SB1->(dbSeek(xFilial("SB1") + PadR(cCode, TamSX3("B1_COD")[1]))))
+                jProd["code"]  := AllTrim(SB1->B1_COD)
+                jProd["desc"]  := AllTrim(SB1->B1_DESC)
+                jProd["price"] := iif(SB1->B1_PRV1 > 0, SB1->B1_PRV1, 1000.00)
+                FWFreeArray(@aLinked)
+                return(jProd)
+            endif
+        next nI
+    else
+        SB1->(dbSeek(xFilial("SB1")))
+        while (SB1->(!Eof()) .and. SB1->B1_FILIAL == xFilial("SB1"))
+            cCode := Upper(AllTrim(SB1->B1_COD))
+            if (aScan(aLinked, {|x| x == cCode }) == 0)
+                jProd["code"]  := AllTrim(SB1->B1_COD)
+                jProd["desc"]  := AllTrim(SB1->B1_DESC)
+                jProd["price"] := iif(SB1->B1_PRV1 > 0, SB1->B1_PRV1, 1000.00)
+                FWFreeArray(@aLinked)
+                return(jProd)
+            endif
+            SB1->(dbSkip())
+        enddo
+    endif
+
+    SB1->(dbSeek(xFilial("SB1")))
+    if (SB1->(!Eof()) .and. SB1->B1_FILIAL == xFilial("SB1"))
+        jProd["code"]  := AllTrim(SB1->B1_COD)
+        jProd["desc"]  := AllTrim(SB1->B1_DESC)
+        jProd["price"] := iif(SB1->B1_PRV1 > 0, SB1->B1_PRV1, 1000.00)
+    else
+        jProd["code"]  := ""
+        jProd["desc"]  := ""
+        jProd["price"] := 1000.00
+    endif
+
+    FWFreeArray(@aLinked)
+return(jProd)
+
+method FindRuleCFOP(cProfOP) class WebExTaxScenarioBuilder
+    local aRaw   as array
+    local cCFOP  as character
+    local cSql   as character
+    local oError as object
+
+    paramtype 1 var cProfOP as character optional default ""
+
+    aRaw  := Array(0)
+    cCFOP := ""
+
+    try
+        if (!Empty(cProfOP) .and. FWAliasInDic("F23"))
+            dbSelectArea("F23")
+            if (F23->(FieldPos("F23_CODIGO")) > 0 .and. F23->(FieldPos("F23_CFOP")) > 0)
+                cSql := "SELECT F23_CFOP FROM " + RetSqlName("F23") + " "
+                cSql += "WHERE F23_FILIAL = '" + xFilial("F23") + "' AND D_E_L_E_T_ = ' ' "
+                cSql += "AND F23_CODIGO = '" + self:SafeSqlLit(cProfOP) + "' AND F23_CFOP <> ' ' AND F23_CFOP <> 'TODOS'"
+                TCSQLToArr(cSql, @aRaw)
+                if (Len(aRaw) > 0)
+                    cCFOP := Upper(AllTrim(self:SafeStr(aRaw[1][1])))
+                endif
+            endif
+        endif
+    catch oError
+        if (ValType(oError) == "O")
+            FreeObj(@oError)
+        endif
+    endtry
+    FWFreeArray(@aRaw)
+return(cCFOP)
+
+method FindDefaultTES(lEntrada) class WebExTaxScenarioBuilder
+    local cTES as character
+
+    paramtype 1 var lEntrada as logical optional default .T.
+
+    cTES := ""
+    if (FWAliasInDic("SF4"))
+        dbSelectArea("SF4")
+        SF4->(dbSetOrder(1))
+        SF4->(dbSeek(xFilial("SF4")))
+        while (SF4->(!Eof()) .and. SF4->F4_FILIAL == xFilial("SF4"))
+            if ((lEntrada .and. SF4->F4_CODIGO < "500") .or. (!lEntrada .and. SF4->F4_CODIGO >= "500"))
+                cTES := AllTrim(SF4->F4_CODIGO)
+                exit
+            endif
+            SF4->(dbSkip())
+        enddo
+    endif
+return(cTES)
+
+method SafeField(cAlias, cField) class WebExTaxScenarioBuilder
+    local nPos as numeric
+    paramtype 1 var cAlias as character
+    paramtype 2 var cField as character
+    nPos := (cAlias)->(FieldPos(cField))
+    if (nPos > 0)
+        return((cAlias)->(FieldGet(nPos)))
+    endif
+return("")
+
+method SafeStr(xVal) class WebExTaxScenarioBuilder
+    if (ValType(xVal) == "C")
+        return(xVal)
+    elseif (xVal == NIL)
+        return("")
+    endif
+return(cValToChar(xVal))
+
+method SafeSqlLit(cVal) class WebExTaxScenarioBuilder
+    paramtype 1 var cVal as character optional default ""
+return(StrTran(AllTrim(cVal), "'", "''"))

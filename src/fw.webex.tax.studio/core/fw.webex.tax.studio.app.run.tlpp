@@ -1,0 +1,11 @@
+/*
+    U_WebExTaxStudio
+    Ponto de entrada standalone do WebExTaxStudio sobre o FWWebEx.
+    Consome WebExAppRunner():Run + WebExCustomDispatcher (MVC)
+*/
+
+using namespace FWWebEx
+
+procedure U_WebExTaxStudio()
+    WebExTaxStudioApp():Run()
+return
