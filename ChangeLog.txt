@@ -2,8 +2,27 @@
      * Change  ! Fix  % Optimize  + Add  - Remove  ; Comment
    Entries may not always be in chronological/commit order.
    See license at the end of file.
-   (Get-Date).ToUniversalTime().ToString("yyyy-MM-dd HH:mm")+" UTC naldodj (Release fw.webex.tax.studio-v0.4.0)"
+   (Get-Date).ToUniversalTime().ToString("yyyy-MM-dd HH:mm")+" UTC naldodj (Release fw.webex.tax.studio-v0.4.1)"
  */
+
+2026-12-17 23:20 UTC naldodj (Release v0.4.1: FWWebEx.Loading DBStudio, Brand Mark FW, Modais F3 Expansiveis & Auditoria F2B N/D/B ate 200)
+  Release fw.webex.tax.studio-v0.4.1 (Dependencia minima: FWWebEx >= fw.webex-v2026.12.17-22.1.1.8.1)
+
+  - UX FWWebEx-First (Loading DBStudio, Brand Mark & Modais F3):
+    * Updated src/fw.webex.tax.studio/mvc/view/fw.webex.tax.studio.view.tlpp + src/resource/css/fw.webex.tax.studio.css + src/resource/js/fw.webex.tax.studio.js:
+      + Overlay oficial FWWebEx.Loading (fwwebex_loading_lockup.svg) em toda espera Protheus e montagem (send() + submit manual)
+      + Marca hexagonal vetorial FW (padrao WebExDBStudio) no cabecalho via DSL WITH WEBEXOBJECT
+      ! Fixed modais F3 (WebExLookup): injecao de fw.webex.modal.css/js, cursor move, resize: both e botao Expandir padrao
+
+  - Auditoria F2B (Tipo Doc N/D/B & Limite de Producao):
+    * Updated src/fw.webex.tax.studio/mvc/view/fw.webex.tax.studio.view.tlpp + src/fw.webex.tax.studio/engine/fw.webex.tax.studio.scenario.tlpp + src/resource/js/fw.webex.tax.studio.js:
+      + Seletor Tipo Doc (N - Normal, D - Devolucao, B - Beneficiamento) na Aba 4 propagado para BuildRulesAuditBatch() e drill-down Simular
+      + Escala de limite 10 / 20 / 50 / 100 / Todas (ate 200) e teto backend elevado para 200
+
+  - Versao, Documentacao & Testes:
+    * Updated include/fw.webex.tax.studio.th + README.md + CHANGELOG.md + ROADMAP.md + tests/tax-studio-runtime.test.mjs:
+      + Bump FWWEBEX_TAX_STUDIO_VERSION para "0.4.1"
+      + 27/27 testes Node.js passando (incluindo [V0.4.1][UX][LOADING][BRAND])
 
 2026-12-17 22:40 UTC naldodj (Release v0.4.0: Drill-Down Auditoria F2B -> Simulacao & Visao de Transicao Tributaria Legado x IBS/CBS/IS)
   Release fw.webex.tax.studio-v0.4.0 (Dependencia minima: FWWebEx >= fw.webex-v2026.12.17-22.1.1.8.1)

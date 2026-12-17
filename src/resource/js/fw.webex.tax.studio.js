@@ -1131,6 +1131,131 @@
         return files;
     }
 
+    function ensureFwLoading() {
+        var fw = globalScope.FWWebEx || (globalScope.FWWebEx = {});
+        if (fw.Loading) {
+            return fw.Loading;
+        }
+        var _asset = "";
+        var _depth = 0;
+        var _el = null;
+        function ensureEl() {
+            if (!globalScope.document || !globalScope.document.body) { return null; }
+            if (_el && globalScope.document.body.contains(_el)) { return _el; }
+            var existing = globalScope.document.getElementById("fwwebex_loading_overlay");
+            if (existing) { _el = existing; return _el; }
+            _el = globalScope.document.createElement("div");
+            _el.id = "fwwebex_loading_overlay";
+            _el.className = "fwwebex-loading-overlay";
+            _el.setAttribute("role", "status");
+            _el.setAttribute("aria-live", "polite");
+            _el.style.display = "none";
+            globalScope.document.body.appendChild(_el);
+            return _el;
+        }
+        function show(title, subtitle) {
+            _depth += 1;
+            var el = ensureEl();
+            if (!el) { return; }
+            var safe = getSafe();
+            var imgHtml = _asset
+                ? '<img class="fwwebex-loading-svg" src="' + safe.escHtml(_asset) + '" alt="FWWebEx - Carregando" />'
+                : '<div class="spinner-border text-info" role="status" aria-hidden="true"></div>';
+            el.innerHTML =
+                '<div class="fwwebex-loading-card">' +
+                    imgHtml +
+                    '<div class="fwwebex-loading-title">' + safe.escHtml(title || "Processando...") + "</div>" +
+                    (subtitle ? '<div class="fwwebex-loading-sub">' + safe.escHtml(subtitle) + "</div>" : "") +
+                "</div>";
+            el.style.display = "flex";
+        }
+        function hide(force) {
+            _depth = force ? 0 : Math.max(0, _depth - 1);
+            if (_depth > 0) { return; }
+            if (_el) { _el.style.display = "none"; }
+        }
+        function update(title, subtitle) {
+            if (!_el || _el.style.display === "none") { return; }
+            var tEl = _el.querySelector(".fwwebex-loading-title");
+            if (tEl && title != null) { tEl.textContent = String(title); }
+            var sEl = _el.querySelector(".fwwebex-loading-sub");
+            if (sEl && subtitle != null) { sEl.textContent = String(subtitle); }
+        }
+        fw.Loading = {
+            setAsset: function (uri) { if (uri) { _asset = String(uri); } },
+            getAsset: function () { return _asset; },
+            show: show,
+            update: update,
+            hide: hide
+        };
+        return fw.Loading;
+    }
+
+    function resolveLoadingMeta(action, params) {
+        var act = String(action || "").toLowerCase();
+        var prm = params || {};
+        if (act === ACT_HEALTH) {
+            return {
+                title: "Verificando ambiente Protheus...",
+                subtitle: "Validando MATXFIS e dicionario fiscal (F2B / CIN / SF4)"
+            };
+        }
+        if (act === ACT_SIMULATE) {
+            var nItems = Array.isArray(prm.items) ? prm.items.length : 0;
+            return {
+                title: "Executando simulacao tributaria...",
+                subtitle: nItems > 0
+                    ? ("Processando " + nItems + " item(ns) no MATXFIS / FISA170 (Read-Only Dry-Run)")
+                    : "Processando MATXFIS / FISA170 em memoria (Read-Only Dry-Run)"
+            };
+        }
+        if (act === "seed") {
+            var rCode = String(prm.ruleCode || "").trim();
+            return {
+                title: rCode ? ("Montando cenario da regra " + rCode + "...") : "Montando cenario pela regra F2B...",
+                subtitle: "Resolvendo perfis F21 / F22 / F23 / F24 e preparando simulacao"
+            };
+        }
+        if (act === ACT_BATCH) {
+            var bMode = String(prm.mode || "").toLowerCase();
+            if (bMode === "audit_rules") {
+                var rLim = Number(prm.limit || 20);
+                var dtTag = prm.docType === "D" ? " | Devolucao" : (prm.docType === "B" ? " | Beneficiamento" : "");
+                var limTxt = rLim >= 200 ? "todas ate 200 regras" : ("ate " + rLim + " regras");
+                return {
+                    title: "Auditando regras F2B da filial...",
+                    subtitle: "Executando bateria Read-Only (" + limTxt + dtTag + ") no MATXFIS / FISA170"
+                };
+            }
+            if (bMode === "sb1") {
+                return {
+                    title: "Montando lote de produtos (SB1 / CSV)...",
+                    subtitle: "Selecionando produtos, TES e participante no Protheus"
+                };
+            }
+            if (bMode === "invoice") {
+                return {
+                    title: "Clonando Nota Fiscal (Read-Only)...",
+                    subtitle: "Lendo cabecalho e itens reais (SF1/SD1 ou SF2/SD2)"
+                };
+            }
+            return {
+                title: "Processando lote no Protheus...",
+                subtitle: "Aguardando retorno da operacao em lote"
+            };
+        }
+        if (act === "compare") {
+            return {
+                title: "Comparando cenarios tributarios...",
+                subtitle: "Calculando diferencas entre cenarios"
+            };
+        }
+        return {
+            title: "Aguardando resposta do Protheus...",
+            subtitle: "Comunicacao via FWWebEx TWebChannel"
+        };
+    }
+
     function resolveTimeoutMs(action, params) {
         var act = String(action || "").toLowerCase();
         var prm = params || {};
@@ -1161,7 +1286,43 @@
         var pending = new Map();
         var timedOutReqs = new Map();
         var inFlightCount = 0;
+        var manualSubmitBusy = false;
+        var manualSubmitTimer = null;
         var unsubscribe = null;
+
+        function showLoading(title, subtitle) {
+            var ldr = ensureFwLoading();
+            if (ldr && typeof ldr.show === "function") {
+                ldr.show(title, subtitle);
+            }
+        }
+
+        function hideLoading(force) {
+            var ldr = globalScope.FWWebEx && globalScope.FWWebEx.Loading;
+            if (ldr && typeof ldr.hide === "function") {
+                ldr.hide(!!force);
+            }
+        }
+
+        function beginManualSubmitLoading() {
+            if (manualSubmitBusy) { return; }
+            manualSubmitBusy = true;
+            showLoading("Executando simulacao manual...", "Processando MATXFIS / FISA170 em memoria (Read-Only Dry-Run)");
+            if (manualSubmitTimer) { clearTimeout(manualSubmitTimer); }
+            manualSubmitTimer = setTimeout(function () {
+                endManualSubmitLoading();
+            }, 185000);
+        }
+
+        function endManualSubmitLoading() {
+            if (manualSubmitTimer) {
+                clearTimeout(manualSubmitTimer);
+                manualSubmitTimer = null;
+            }
+            if (!manualSubmitBusy) { return; }
+            manualSubmitBusy = false;
+            hideLoading(false);
+        }
         var lastSimData = null;
         var lastAuditData = null;
         var lastMemoryRow = null;
@@ -1445,7 +1606,10 @@
                     refreshHealth();
                 }
                 if (maybeEvt && maybeEvt.ok && maybeEvt.taxSimulation) {
+                    endManualSubmitLoading();
                     renderSimulation({ ok: true, data: maybeEvt.taxSimulation });
+                } else if (evtUp.indexOf("FORMVIEW_SUBMIT_RESULT") !== -1) {
+                    endManualSubmitLoading();
                 }
                 updateMsgBadge();
                 return;
@@ -1458,6 +1622,7 @@
                 if (entry.softTimer) { clearTimeout(entry.softTimer); }
                 if (entry.hardTimer) { clearTimeout(entry.hardTimer); }
                 inFlightCount = Math.max(0, inFlightCount - 1);
+                hideLoading(false);
                 entry.resolve(envelope);
             } else if (reqId && timedOutReqs.has(reqId)) {
                 var lateAction = timedOutReqs.get(reqId);
@@ -1495,6 +1660,8 @@
                     return;
                 }
                 inFlightCount += 1;
+                var loadMeta = resolveLoadingMeta(payload.action, cleanParams);
+                showLoading(loadMeta.title, loadMeta.subtitle);
                 var entry = { resolve: resolve, softTimer: null, hardTimer: null, action: payload.action };
                 if (timeoutMs >= 15000 && (payload.action === ACT_SIMULATE || payload.action === "compare")) {
                     var softMs = Math.min(10000, Math.floor(timeoutMs / 3));
@@ -1511,6 +1678,7 @@
                     pending.delete(payload.requestId);
                     if (entry.softTimer) { clearTimeout(entry.softTimer); }
                     inFlightCount = Math.max(0, inFlightCount - 1);
+                    hideLoading(false);
                     timedOutReqs.set(payload.requestId, payload.action);
                     if (timedOutReqs.size > 20) {
                         var firstKey = timedOutReqs.keys().next().value;
@@ -1862,6 +2030,8 @@
             pending.clear();
             timedOutReqs.clear();
             inFlightCount = 0;
+            endManualSubmitLoading();
+            hideLoading(true);
         }
 
         attachBridge();
@@ -1890,6 +2060,7 @@
             setAuditBatchData: function (auditData) { lastAuditData = auditData || null; },
             closeMemoryModal: closeMemoryModal,
             copyCurrentMemory: copyCurrentMemory,
+            beginManualSubmitLoading: beginManualSubmitLoading,
             destroy: destroy
         };
     }
@@ -2608,6 +2779,7 @@
         if (btnAudit) {
             btnAudit.addEventListener("click", function () {
                 var opSel = doc.getElementById("tax-dyn-audit-op");
+                var dtSel = doc.getElementById("tax-dyn-audit-doctype");
                 var limSel = doc.getElementById("tax-dyn-audit-limit");
                 var fltInp = doc.getElementById("tax-dyn-audit-filter");
                 if (auditBox) {
@@ -2617,6 +2789,7 @@
                 client.send(ACT_BATCH, {
                     mode: "audit_rules",
                     operationType: opSel ? opSel.value : "E",
+                    docType: dtSel ? dtSel.value : "N",
                     limit: limSel ? Number(limSel.value || 20) : 20,
                     filter: fltInp ? String(fltInp.value || "").trim() : ""
                 }).then(function (env) {
@@ -2653,6 +2826,11 @@
                 if (opAudit && opRule && (opAudit.value === "E" || opAudit.value === "S")) {
                     opRule.value = opAudit.value;
                 }
+                var dtAudit = doc.getElementById("tax-dyn-audit-doctype");
+                var dtRule = doc.getElementById("tax-dyn-rule-doctype");
+                if (dtAudit && dtRule && (dtAudit.value === "N" || dtAudit.value === "D" || dtAudit.value === "B")) {
+                    dtRule.value = dtAudit.value;
+                }
                 syncDynamicFieldLocks();
                 if (btnSeedRule && typeof btnSeedRule.click === "function") {
                     btnSeedRule.click();
@@ -2670,8 +2848,23 @@
         if (!root) {
             return null;
         }
+        var ldr = ensureFwLoading();
+        var loadingLogoUri = root.getAttribute ? root.getAttribute("data-loading-logo") : "";
+        if (loadingLogoUri && ldr && typeof ldr.setAsset === "function") {
+            ldr.setAsset(loadingLogoUri);
+        }
         var bridge = globalScope.FWWebEx && globalScope.FWWebEx.TWebChannel;
         var client = createClient(doc, bridge);
+
+        var fvRootEl = doc.getElementById("fv_taxstudio_sim");
+        if (fvRootEl) {
+            fvRootEl.addEventListener("click", function (ev) {
+                var subBtn = ev.target && ev.target.closest ? ev.target.closest("[data-fwwebex-fv-submit]") : null;
+                if (subBtn && !subBtn.disabled) {
+                    client.beginManualSubmitLoading();
+                }
+            });
+        }
 
         bindTabs(doc);
         bindSimulationSubTabs(doc, root);
@@ -2852,6 +3045,29 @@
 
         bindCellNavigation(doc, root, client);
 
+        // Garante botao Expandir (padrao FWWebEx.Modal) em todos os modais F3 (WebExLookup)
+        var lkpModals = doc.querySelectorAll ? doc.querySelectorAll(".fwwebex-lkp-modal") : [];
+        lkpModals.forEach(function (lm) {
+            lm.setAttribute("data-fwwebex-draggable", "true");
+            lm.setAttribute("data-fwwebex-expandable", "true");
+            var hdr = lm.querySelector ? lm.querySelector(".modal-header") : null;
+            if (!hdr || hdr.querySelector('[data-fwwebex-modal-expand="true"]')) { return; }
+            var closeBtn = hdr.querySelector(".btn-close");
+            var expBtn = doc.createElement("button");
+            expBtn.type = "button";
+            expBtn.className = "btn btn-sm btn-link p-1 ms-auto me-1 fwwebex-modal-expand-btn";
+            expBtn.setAttribute("data-fwwebex-modal-expand", "true");
+            expBtn.setAttribute("aria-label", "Expandir");
+            expBtn.setAttribute("title", "Expandir");
+            expBtn.innerHTML = "&#x26F6;";
+            if (closeBtn) {
+                closeBtn.classList.add("ms-0");
+                hdr.insertBefore(expBtn, closeBtn);
+            } else {
+                hdr.appendChild(expBtn);
+            }
+        });
+
         client.refreshHealth();
         return client;
     }
@@ -2864,6 +3080,7 @@
         ACT_BATCH: ACT_BATCH,
         resolveParticipantSource: resolveParticipantSource,
         resolveTimeoutMs: resolveTimeoutMs,
+        resolveLoadingMeta: resolveLoadingMeta,
         buildRequestPayload: buildRequestPayload,
         parseResponseEnvelope: parseResponseEnvelope,
         renderEnvHtml: renderEnvHtml,

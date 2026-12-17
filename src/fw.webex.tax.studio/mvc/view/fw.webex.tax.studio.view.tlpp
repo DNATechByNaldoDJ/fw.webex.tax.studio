@@ -76,9 +76,11 @@ method GetRequiredResources() class WebExTaxStudioView
     aAdd(aRes, "fw.webex.tree.js")
     aAdd(aRes, "fw.webex.lookup.js")
     aAdd(aRes, "fw.webex.modal.js")
+    aAdd(aRes, "fw.webex.modal.css")
     aAdd(aRes, "fw.webex.report.js")
     aAdd(aRes, "fw.webex.report.css")
     aAdd(aRes, "fw.webex.file.converter.js")
+    aAdd(aRes, "fwwebex_loading_lockup.svg")
     aAdd(aRes, "fw.webex.tax.studio.css")
     aAdd(aRes, "fw.webex.tax.studio.js")
 return(aRes)
@@ -207,9 +209,12 @@ method BuildLayout() class WebExTaxStudioView
     local cConvJS  as character
     local cFil     as character
     local cJS      as character
-    local cRepCSS  as character
-    local cRepJS   as character
-    local nI       as numeric
+    local cLoadingSvg as character
+    local cModalCSS   as character
+    local cModalJS    as character
+    local cRepCSS     as character
+    local cRepJS      as character
+    local nI          as numeric
 
     aLookups := ::oController:GetLookups()
     cFil     := iif(Type("cFilAnt") == "C", AllTrim(cFilAnt), "")
@@ -224,11 +229,22 @@ method BuildLayout() class WebExTaxStudioView
         ConOut("[WebExTaxStudio][WARN] Resource 'fw.webex.tax.studio.js' nao encontrado no RPO.")
     endif
 
-    cRepCSS := ::GetResourceContent("fw.webex.report.css")
-    cRepJS  := ::GetResourceContent("fw.webex.report.js")
-    cConvJS := ::GetResourceContent("fw.webex.file.converter.js")
+    cModalCSS   := ::GetResourceContent("fw.webex.modal.css")
+    cModalJS    := ::GetResourceContent("fw.webex.modal.js")
+    cRepCSS     := ::GetResourceContent("fw.webex.report.css")
+    cRepJS      := ::GetResourceContent("fw.webex.report.js")
+    cConvJS     := ::GetResourceContent("fw.webex.file.converter.js")
+    cLoadingSvg := ::GetResourceContent("fwwebex_loading_lockup.svg")
+    if (!Empty(cLoadingSvg))
+        ::SetAttr("data-loading-logo", "data:image/svg+xml;base64," + Encode64(cLoadingSvg))
+    endif
 
     WITH WEBEXOBJECT self
+        if (!Empty(cModalCSS))
+            WITH WEBEXOBJECT CLASS WebExStyle
+                .:SetContent(cModalCSS)
+            END WEBEXOBJECT
+        endif
         if (!Empty(cRepCSS))
             WITH WEBEXOBJECT CLASS WebExStyle
                 .:SetContent(cRepCSS)
@@ -243,13 +259,48 @@ method BuildLayout() class WebExTaxStudioView
         WITH WEBEXOBJECT CLASS WebExControl ARGS "header"
             .:AddClass("taxstudio-header d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2")
             WITH WEBEXOBJECT CLASS WebExDiv
-                WITH WEBEXOBJECT CLASS WebExH5
-                    .:AddClass("taxstudio-title mb-0")
-                    .:SetContent("WebExTaxStudio")
+                .:AddClass("taxstudio-brand")
+                WITH WEBEXOBJECT CLASS WebExControl ARGS "svg"
+                    .:AddClass("taxstudio-brand-mark")
+                    .:SetAttr("width", "36")
+                    .:SetAttr("height", "36")
+                    .:SetAttr("viewBox", "0 0 80 80")
+                    .:SetAttr("role", "img")
+                    .:SetAttr("aria-label", "FWWebEx")
+                    WITH WEBEXOBJECT CLASS WebExControl ARGS "polygon"
+                        .:SetAttr("points", "40,5 70,22 70,58 40,75 10,58 10,22")
+                        .:SetAttr("fill", "#0f172a")
+                        .:SetAttr("stroke", "#1f7480")
+                        .:SetAttr("stroke-width", "3.2")
+                    END WEBEXOBJECT
+                    WITH WEBEXOBJECT CLASS WebExControl ARGS "polygon"
+                        .:SetAttr("points", "40,11 64,25 64,55 40,69 16,55 16,25")
+                        .:SetAttr("fill", "none")
+                        .:SetAttr("stroke", "#38bdf8")
+                        .:SetAttr("stroke-width", "1.2")
+                        .:SetAttr("stroke-opacity", "0.55")
+                    END WEBEXOBJECT
+                    WITH WEBEXOBJECT CLASS WebExControl ARGS "text"
+                        .:SetAttr("x", "40")
+                        .:SetAttr("y", "47")
+                        .:SetAttr("text-anchor", "middle")
+                        .:SetAttr("font-family", "system-ui,-apple-system,Segoe UI,sans-serif")
+                        .:SetAttr("font-size", "22")
+                        .:SetAttr("font-weight", "800")
+                        .:SetAttr("fill", "#f8fafc")
+                        .:SetAttr("letter-spacing", "-0.5")
+                        .:SetContent("FW")
+                    END WEBEXOBJECT
                 END WEBEXOBJECT
-                WITH WEBEXOBJECT CLASS WebExControl ARGS "small"
-                    .:AddClass("taxstudio-subtitle")
-                    .:SetContent("Emulador e Raio-X Tribut&aacute;rio &middot; Read-Only Dry-Run")
+                WITH WEBEXOBJECT CLASS WebExDiv
+                    WITH WEBEXOBJECT CLASS WebExH5
+                        .:AddClass("taxstudio-title mb-0")
+                        .:SetContent("WebExTaxStudio")
+                    END WEBEXOBJECT
+                    WITH WEBEXOBJECT CLASS WebExControl ARGS "small"
+                        .:AddClass("taxstudio-subtitle")
+                        .:SetContent("Emulador e Raio-X Tribut&aacute;rio &middot; Read-Only Dry-Run")
+                    END WEBEXOBJECT
                 END WEBEXOBJECT
             END WEBEXOBJECT
             WITH WEBEXOBJECT CLASS WebExDiv
@@ -345,6 +396,11 @@ method BuildLayout() class WebExTaxStudioView
             .:AddChild(aLookups[nI])
         next nI
 
+        if (!Empty(cModalJS))
+            WITH WEBEXOBJECT CLASS WebExScript
+                .:SetContent(cModalJS)
+            END WEBEXOBJECT
+        endif
         if (!Empty(cRepJS))
             WITH WEBEXOBJECT CLASS WebExScript
                 .:SetContent(cRepJS)
@@ -1104,10 +1160,10 @@ method BuildPlaygroundPanel() class WebExTaxStudioView
                         .:SetFixedID("taxstudio-dyn-pane-audit")
                         .:AddClass("row g-2 align-items-end d-none")
                         WITH WEBEXOBJECT CLASS WebExDiv
-                            .:AddClass("col-6 col-md-3")
+                            .:AddClass("col-6 col-md-2")
                             WITH WEBEXOBJECT CLASS WebExControl ARGS "label"
                                 .:AddClass("form-label mb-1 taxstudio-subtitle")
-                                .:SetContent("Operacao da Auditoria")
+                                .:SetContent("Operacao")
                             END WEBEXOBJECT
                             WITH WEBEXOBJECT CLASS WebExControl ARGS "select"
                                 .:SetFixedID("tax-dyn-audit-op")
@@ -1119,6 +1175,30 @@ method BuildPlaygroundPanel() class WebExTaxStudioView
                                 WITH WEBEXOBJECT CLASS WebExControl ARGS "option"
                                     .:SetAttr("value", "S")
                                     .:SetContent("Saida (MATA410)")
+                                END WEBEXOBJECT
+                            END WEBEXOBJECT
+                        END WEBEXOBJECT
+                        WITH WEBEXOBJECT CLASS WebExDiv
+                            .:AddClass("col-6 col-md-2")
+                            WITH WEBEXOBJECT CLASS WebExControl ARGS "label"
+                                .:AddClass("form-label mb-1 taxstudio-subtitle")
+                                .:SetContent("Tipo Doc.")
+                            END WEBEXOBJECT
+                            WITH WEBEXOBJECT CLASS WebExControl ARGS "select"
+                                .:SetFixedID("tax-dyn-audit-doctype")
+                                .:AddClass("form-select form-select-sm taxstudio-input")
+                                WITH WEBEXOBJECT CLASS WebExControl ARGS "option"
+                                    .:SetAttr("value", "N")
+                                    .:SetAttr("selected", "selected")
+                                    .:SetContent("N - Normal")
+                                END WEBEXOBJECT
+                                WITH WEBEXOBJECT CLASS WebExControl ARGS "option"
+                                    .:SetAttr("value", "D")
+                                    .:SetContent("D - Devolu&ccedil;&atilde;o")
+                                END WEBEXOBJECT
+                                WITH WEBEXOBJECT CLASS WebExControl ARGS "option"
+                                    .:SetAttr("value", "B")
+                                    .:SetContent("B - Beneficiamento")
                                 END WEBEXOBJECT
                             END WEBEXOBJECT
                         END WEBEXOBJECT
@@ -1141,13 +1221,21 @@ method BuildPlaygroundPanel() class WebExTaxStudioView
                                     .:SetContent("20 regras")
                                 END WEBEXOBJECT
                                 WITH WEBEXOBJECT CLASS WebExControl ARGS "option"
-                                    .:SetAttr("value", "30")
-                                    .:SetContent("30 regras")
+                                    .:SetAttr("value", "50")
+                                    .:SetContent("50 regras")
+                                END WEBEXOBJECT
+                                WITH WEBEXOBJECT CLASS WebExControl ARGS "option"
+                                    .:SetAttr("value", "100")
+                                    .:SetContent("100 regras")
+                                END WEBEXOBJECT
+                                WITH WEBEXOBJECT CLASS WebExControl ARGS "option"
+                                    .:SetAttr("value", "200")
+                                    .:SetContent("Todas (at&eacute; 200)")
                                 END WEBEXOBJECT
                             END WEBEXOBJECT
                         END WEBEXOBJECT
                         WITH WEBEXOBJECT CLASS WebExDiv
-                            .:AddClass("col-12 col-md-4")
+                            .:AddClass("col-6 col-md-3")
                             WITH WEBEXOBJECT CLASS WebExControl ARGS "label"
                                 .:AddClass("form-label mb-1 taxstudio-subtitle")
                                 .:SetContent("Filtro (Codigo / Descricao / Tributo)")

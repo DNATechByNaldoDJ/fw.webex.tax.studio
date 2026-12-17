@@ -843,6 +843,7 @@ method BuildRulesAuditBatch(jParams) class WebExTaxScenarioBuilder
     local aRows      as array
     local aTaxes     as array
     local cBranch    as character
+    local cDocType   as character
     local cFilter    as character
     local cOp        as character
     local cRule      as character
@@ -882,7 +883,11 @@ method BuildRulesAuditBatch(jParams) class WebExTaxScenarioBuilder
     if (!(cOp $ "S|E"))
         cOp := "E"
     endif
-    nLimit   := Min(30, Max(1, Int(self:SafeNum(jParams["limit"], 15))))
+    cDocType := Upper(AllTrim(self:SafeStr(jParams["docType"])))
+    if (!(cDocType $ "N|D|B"))
+        cDocType := "N"
+    endif
+    nLimit   := Min(200, Max(1, Int(self:SafeNum(jParams["limit"], 20))))
     nTested  := 0
     nTrig    := 0
     nNotTrig := 0
@@ -909,7 +914,7 @@ method BuildRulesAuditBatch(jParams) class WebExTaxScenarioBuilder
         jRow["trib"]     := self:SafeStr(jRule["trib"])
 
         try
-            jSeed := self:BuildFromRule(cRule, "LINKED", "", cOp, "N", 1)
+            jSeed := self:BuildFromRule(cRule, "LINKED", "", cOp, cDocType, 1)
             if (!jSeed["ok"] .or. Empty(jSeed["participantCode"]) .or. Len(jSeed["items"]) == 0)
                 nErr += 1
                 jRow["status"]            := "ERROR"

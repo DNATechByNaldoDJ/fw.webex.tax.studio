@@ -758,3 +758,31 @@ test("[V0.4.0][DRILLDOWN][TRANSITION] Drill-down Auditoria F2B -> Simulacao e Vi
     assert.ok(cssSrc.includes(".taxstudio-transition-grid") && cssSrc.includes(".taxstudio-transition-bar"), "CSS deve estilizar grid e barra de transicao");
     assert.ok(jsSrc.includes("data-taxstudio-audit-sim") && jsSrc.includes("activateDynTab"), "JS deve conectar drill-down da Auditoria F2B para Tab 1");
 });
+
+test("[V0.4.1][UX][LOADING][BRAND] Overlay FWWebEx.Loading (padrao DBStudio) em toda espera Protheus e logo FWWebEx no cabecalho", () => {
+    const mAudit = taxStudio.resolveLoadingMeta("batch", { mode: "audit_rules", limit: 20 });
+    assert.ok(mAudit.title.includes("Auditando regras F2B") && mAudit.subtitle.includes("20"), "Auditoria F2B deve exibir mensagem dedicada");
+    const mSeed = taxStudio.resolveLoadingMeta("seed", { ruleCode: "CBS002" });
+    assert.ok(mSeed.title.includes("CBS002"), "Montagem por regra deve citar o codigo da regra");
+    const mSb1 = taxStudio.resolveLoadingMeta("batch", { mode: "sb1" });
+    assert.ok(mSb1.title.includes("SB1"), "Montagem lote SB1 deve exibir mensagem dedicada");
+    const mInv = taxStudio.resolveLoadingMeta("batch", { mode: "invoice" });
+    assert.ok(mInv.title.includes("Nota Fiscal"), "Clone NF deve exibir mensagem dedicada");
+    const mSim = taxStudio.resolveLoadingMeta("simulate", { items: [{}, {}] });
+    assert.ok(mSim.subtitle.includes("2 item(ns)"), "Simulacao deve informar quantidade de itens");
+
+    const viewSrc = fs.readFileSync(path.join(rootDir, "src/fw.webex.tax.studio/mvc/view/fw.webex.tax.studio.view.tlpp"), "utf8");
+    const cssSrc = fs.readFileSync(path.join(rootDir, "src/resource/css/fw.webex.tax.studio.css"), "utf8");
+    const jsSrc = fs.readFileSync(path.join(rootDir, "src/resource/js/fw.webex.tax.studio.js"), "utf8");
+    assert.ok(viewSrc.includes('"fwwebex_loading_lockup.svg"'), "View deve declarar lockup SVG FWWebEx em GetRequiredResources()");
+    assert.ok(viewSrc.includes('data-loading-logo') && viewSrc.includes("taxstudio-brand-mark"), "View deve expor data-loading-logo e renderizar o hexagono FWWebEx no cabecalho");
+    assert.ok(cssSrc.includes(".fwwebex-loading-overlay") && cssSrc.includes(".taxstudio-brand-mark"), "CSS deve estilizar overlay FWWebEx.Loading e brand mark hexagonal");
+    assert.ok(jsSrc.includes("ensureFwLoading") && jsSrc.includes("beginManualSubmitLoading"), "JS deve ativar FWWebEx.Loading em send() e submit manual");
+    assert.ok(viewSrc.includes('"fw.webex.modal.css"') && viewSrc.includes("cModalJS"), "View deve injetar fw.webex.modal.css e fw.webex.modal.js para drag/expand dos modais F3");
+    assert.ok(cssSrc.includes(".fwwebex-lkp-modal .modal-content") && jsSrc.includes("data-fwwebex-modal-expand"), "Modais F3 devem suportar drag, resize e expand no padrao FWWebEx.Modal");
+    const scnSrc = fs.readFileSync(path.join(rootDir, "src/fw.webex.tax.studio/engine/fw.webex.tax.studio.scenario.tlpp"), "utf8");
+    assert.ok(viewSrc.includes('SetFixedID("tax-dyn-audit-doctype")') && viewSrc.includes('SetAttr("value", "200")'), "Auditoria F2B deve oferecer Tipo Doc (N/D/B) e limite ate 200 regras");
+    assert.ok(scnSrc.includes("Min(200, Max(1") && scnSrc.includes("self:BuildFromRule(cRule, \"LINKED\", \"\", cOp, cDocType, 1)"), "BuildRulesAuditBatch deve respeitar docType e teto de 200 regras");
+    const mAuditAll = taxStudio.resolveLoadingMeta("batch", { mode: "audit_rules", limit: 200, docType: "D" });
+    assert.ok(mAuditAll.subtitle.includes("200") && mAuditAll.subtitle.includes("Devolucao"), "Loading da auditoria deve refletir limite 200 e Devolucao");
+});

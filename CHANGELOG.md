@@ -4,6 +4,23 @@ Todas as alterações relevantes neste projeto serão documentadas neste arquivo
 
 O formato segue a recomendação de [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/).
 
+## [0.4.1] - 2026-12-17
+
+### Adicionado
+- **Animação de Carregamento Oficial `FWWebEx.Loading` (padrão WebExDBStudio)**:
+  - Overlay centralizado usando `fwwebex_loading_lockup.svg` do RPO do `FWWebEx` em **todas** as operações que aguardam o Protheus ou montagem de cenário (`health`, `simulate`, `seed`, `batch` SB1/CSV, Clone NF, Auditoria F2B e submit manual do `WebExFormView`), com contador de profundidade e mensagens contextuais via `resolveLoadingMeta()`.
+- **Identidade Visual FWWebEx no Cabeçalho**:
+  - Ícone hexagonal vetorial **FW** com brilho ciano (padrão `WebExDBStudio`) renderizado via DSL `WITH WEBEXOBJECT` em `WebExTaxStudioView:BuildLayout()`.
+- **Auditoria F2B com Tipo Doc (`N`/`D`/`B`) e Limite de Produção**:
+  - Novo seletor **Tipo Doc.** (`N - Normal`, `D - Devolução`, `B - Beneficiamento`) na Aba 4 (`Auditoria F2B`), propagado para `BuildRulesAuditBatch()` (`scenario.tlpp` com inversão automática `SA1` ↔ `SA2`) e sincronizado no drill-down **Simular** para a Aba 1.
+  - Limite ampliado para **`10`**, **`20`**, **`50`**, **`100`** e **`Todas (até 200)`** (teto de segurança no backend elevado de `30` para `200`).
+- **Novo teste automatizado (`tests/tax-studio-runtime.test.mjs`, 27/27 passando)**:
+  - `[V0.4.1][UX][LOADING][BRAND]` validando `resolveLoadingMeta()`, lockup SVG, marca hexagonal no cabeçalho, paridade `FWWebEx.Modal` nos modais F3, `docType` e limite `200` na Auditoria F2B.
+
+### Corrigido
+- **Modais F3 (`WebExLookup`) movíveis, redimensionáveis e expansíveis**:
+  - `WebExTaxStudioView` passou a declarar e injetar `fw.webex.modal.css` e `fw.webex.modal.js`; o CSS habilita `cursor: move` e `resize: both` em `.fwwebex-lkp-modal` e o `boot()` injeta o botão padrão **Expandir (`⛶`)** em todos os modais F3.
+
 ## [0.4.0] - 2026-12-17
 
 ### Adicionado

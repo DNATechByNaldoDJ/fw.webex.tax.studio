@@ -2,7 +2,7 @@
 
 > **Fonte única de verdade** para o planejamento evolutivo do `fw.webex.tax.studio`.
 >
-> **Última conciliação:** `2026-12-17` (`v0.4.0` pronta para publicação · Dependência mínima: `FWWebEx >= fw.webex-v2026.12.17-22.1.1.8.1` · `26/26` testes Node.js aprovados).
+> **Última conciliação:** `2026-12-17` (`v0.4.1` pronta para publicação · Dependência mínima: `FWWebEx >= fw.webex-v2026.12.17-22.1.1.8.1` · `27/27` testes Node.js aprovados).
 
 ---
 
