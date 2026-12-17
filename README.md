@@ -2,7 +2,7 @@
 
 > **Emulador, Raio-X e Laboratório Visual para o Configurador de Tributos do TOTVS Protheus**, construído como aplicativo standalone sobre o framework **[FWWebEx](https://github.com/DNATechByNaldoDJ/fw.webex)**.
 
-![Status](https://img.shields.io/badge/status-v0.3.0%20%2F%20Fases%200--4-blue)
+![Status](https://img.shields.io/badge/status-v0.4.0%20%2F%20Fases%200--6-blue)
 ![Platform](https://img.shields.io/badge/platform-TOTVS%20Protheus%20(TLPP%20%2F%20AdvPL)-blue)
 ![Dependency](https://img.shields.io/badge/dependency-FWWebEx%20%3E%3D%2022.1.1.8.1-informational)
 ![License](https://img.shields.io/badge/license-MIT-green)
@@ -23,7 +23,8 @@ O **WebExTaxStudio** resolve essa dor oferecendo uma interface web interativa (s
 - **Playground Dry-Run & Gerador Dinâmico Auto-Suficiente (Fase 1 / v0.3.0):** Alternância explícita **Manual × Gerador Dinâmico** (com formulário manual travado como espelho somente leitura + ação *Transferir para Manual*), escopo por dimensão (`MATCH` / `NOMATCH` / `MANUAL` com bloqueio contextual) para **Vigência (`F2B`)**, **Participante (`F22`)**, **Produto (`F24`)**, **CFOP (`F23`)** e **UF Destino (`F21`)**, **Lote SB1 / CSV** auto-suficiente, **Clone de NF (`SD1`/`SD2`)** e **Auditoria F2B da Filial**.
 - **Raio-X de Match / No-Match (`F2B`) (Fase 2):** Semáforo visual avaliando os 5 portões de elegibilidade (Vigência, UF `F21`, Participante `F22`, Produto `F24`, Operação/CFOP `F23`) para cada item simulado.
 - **Árvore de Composição e Fórmulas (`CIN` / `F27` / `F28`) (Fase 3):** Decomposição passo a passo de base, alíquota, reduções e efeito cascata entre tributos (convivência Legado TES × Configurador `F2B` / IBS / CBS).
-- **Comparador de Cenários Diff (Fase 4):** Comparação lado a lado (**Cenário A** vs. **Cenário B**) a partir do histórico de simulações da sessão, com exportação de evidências em Markdown (e evolução para `WebExReport` / `WebExFileConverter`).
+- **Comparador de Cenários Diff & Evidências (Fase 4):** Comparação lado a lado (**Cenário A** vs. **Cenário B**) a partir do histórico de simulações da sessão, com **Relatório Consolidado**, **Carrossel Executivo** e **Pacote `.ZIP` Offline** (`WebExReport` / `WebExFileConverter`).
+- **Drill-Down da Auditoria F2B & Visão de Transição Tributária (`v0.4.0`):** Simulação em 1 clique direto de qualquer regra da **Auditoria F2B (Filial)** e painel **Transição Tributária (Legado × Reforma IBS / CBS / IS)** na aba **Cálculos** e no Relatório Consolidado, com Delta em R$ e p.p. e barra proporcional por regime.
 
 ---
 

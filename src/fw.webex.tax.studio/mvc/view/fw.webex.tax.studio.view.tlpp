@@ -1214,6 +1214,25 @@ method BuildResultsPanel() class WebExTaxStudioView
                 WITH WEBEXOBJECT CLASS WebExDiv
                     .:AddClass("card-header d-flex flex-wrap align-items-center justify-content-between gap-2")
                     WITH WEBEXOBJECT CLASS WebExSpan
+                        .:SetContent("Transi&ccedil;&atilde;o Tribut&aacute;ria (Legado &times; Reforma IBS / CBS / IS)")
+                    END WEBEXOBJECT
+                    WITH WEBEXOBJECT CLASS WebExSpan
+                        .:AddClass("taxstudio-subtitle small")
+                        .:SetContent("EC 132/2023 &middot; Comparativo de carga por regime")
+                    END WEBEXOBJECT
+                END WEBEXOBJECT
+                WITH WEBEXOBJECT CLASS WebExDiv
+                    .:SetFixedID("tax-sim-transition")
+                    .:AddClass("card-body small")
+                    .:SetContent("Execute uma simula&ccedil;&atilde;o para visualizar o comparativo Legado &times; IBS/CBS/IS.")
+                END WEBEXOBJECT
+            END WEBEXOBJECT
+
+            WITH WEBEXOBJECT CLASS WebExControl ARGS "section"
+                .:AddClass("card taxstudio-card mb-2")
+                WITH WEBEXOBJECT CLASS WebExDiv
+                    .:AddClass("card-header d-flex flex-wrap align-items-center justify-content-between gap-2")
+                    WITH WEBEXOBJECT CLASS WebExSpan
                         .:SetContent("Resumo por Produto (Matriz Configurador &times; Legado TES)")
                     END WEBEXOBJECT
                     WITH WEBEXOBJECT CLASS WebExSpan

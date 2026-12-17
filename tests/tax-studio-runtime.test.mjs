@@ -343,7 +343,7 @@ test("[FASE 4][EVIDENCIA] buildSimulationReportConfig e buildEvidencePackageFile
     };
     const cfg = taxStudio.buildSimulationReportConfig(simData);
     assert.equal(cfg.summary.length, 4);
-    assert.equal(cfg.sections.length, 3);
+    assert.equal(cfg.sections.length, 4); // Tributos, Matriz, Raio-X e Transicao Tributaria
     assert.equal(cfg.sections[0].rows.length, 2);
     assert.ok(Array.isArray(cfg.sections[2].rows[0]), "Linhas do WebExReport devem ser arrays posicionais");
     assert.equal(cfg.sections[2].rows[0][1], "000143");
@@ -449,7 +449,7 @@ test("[REGRESSION][REPORT] openCompareReport, openSimulationReport, openSimulati
         assert.ok(calls.quick[0].summary[0].value.includes("2.000") || calls.quick[0].summary[0].value.includes("2000"), "KPI Mercadoria deve ler summary.merchandiseTotal");
         assert.ok(Array.isArray(calls.quick[0].sections[1].rows[0]) && String(calls.quick[0].sections[1].rows[0][4]).includes("2000"), "Matriz deve ler items[].total em formato posicional");
         assert.equal(calls.quick[0].sections[1].rows[0][7], "HYBRID", "Matriz deve ler items[].originMode");
-        assert.equal(calls.quick[0].sections.length, 4, "Relatorio consolidado com 2+ cenarios deve incluir 4a secao Comparador Diff");
+        assert.equal(calls.quick[0].sections.length, 5, "Relatorio consolidado com 2+ cenarios e tributos deve incluir Comparador Diff e Transicao Tributaria");
         assert.equal(calls.quick[0].sections[2].rows.length, 1, "Raio-X do relatorio deve ler data.xray.rows");
         assert.equal(calls.quick[0].sections[2].rows[0][1], "CBS001", "Raio-X deve ler ruleCode");
         assert.ok(calls.quick[0].sections[3].title.includes("Comparador Diff"), "4a secao consolidada deve ser o Comparador Diff");
@@ -687,4 +687,74 @@ test("[GUARDRAIL][DYNAMIC-SIM] dryrun suprime Help() modal (lMsHelpAuto) e JS pr
     const jsSrc = fs.readFileSync(path.join(rootDir, "src/resource/js/fw.webex.tax.studio.js"), "utf8");
     assert.ok(jsSrc.includes("isReadOnlyNavControl"), "setManualFormLocked deve preservar controles de navegacao/refresh do grid.");
     assert.ok(jsSrc.includes("data-fwwebex-browse-refresh"), "setManualFormLocked nao pode desabilitar data-fwwebex-browse-refresh.");
+});
+
+test("[V0.4.0][DRILLDOWN][TRANSITION] Drill-down Auditoria F2B -> Simulacao e Visao de Transicao Tributaria (Legado x IBS/CBS/IS)", () => {
+    // 1. Audit F2B Drill-Down button + XSS protection
+    const audHtml = taxStudio.renderAuditBatchHtml({
+        summary: { totalCatalog: 3, tested: 2, triggered: 1, notTriggered: 1, errors: 0, elapsedMs: 55 },
+        rows: [
+            { ruleCode: "TR0001", ruleDesc: "IBS Estadual", status: "TRIGGERED", participant: "000001/01", product: "PA01", ruleTaxValue: 90, effectiveRate: 9, diagnostic: "OK" },
+            { ruleCode: 'TR"<>2', ruleDesc: "Teste", status: "NOT_TRIGGERED", participant: "-", product: "-", ruleTaxValue: 0, effectiveRate: 0, diagnostic: "F22" }
+        ]
+    });
+    assert.ok(audHtml.includes('data-taxstudio-audit-sim="TR0001"'), "Auditoria F2B deve renderizar botao Simular com data-taxstudio-audit-sim");
+    assert.ok(audHtml.includes(">Simular</button>"), "Botao de drill-down deve ter rotulo Simular");
+    assert.ok(!audHtml.includes('TR"<>2'), "Atributo data-taxstudio-audit-sim deve escapar caracteres perigosos");
+
+    // 2. Tax Transition classification (Legacy vs Reforma IBS/CBS/IS vs Other Configurator; no false positive on ISS/PIS/INSS)
+    const simSample = {
+        context: { branch: "01", operationType: "S", referenceDate: "20261217", participantCode: "000001" },
+        summary: { merchandiseTotal: 1000, legacyTaxTotal: 272.5, configuratorTaxTotal: 235, totalTaxes: 507.5, effectiveRate: 50.75 },
+        items: [],
+        taxes: [
+            { origin: "LEGACY", code: "ICMS", description: "ICMS Proprio", value: 180 },
+            { origin: "LEGACY", code: "PIS", description: "PIS Faturamento", value: 16.5 },
+            { origin: "LEGACY", code: "COFINS", description: "COFINS Faturamento", value: 76 },
+            { origin: "LEGACY", code: "ISS", description: "ISS Servico", value: 0 },
+            { origin: "LEGACY", code: "INSS", description: "INSS Retido", value: 0 },
+            { origin: "CONFIGURATOR", code: "TR0001", description: "IBS Estadual Padrao", value: 100 },
+            { origin: "CONFIGURATOR", code: "TR0002", description: "CBS Federal", value: 85 },
+            { origin: "CONFIGURATOR", code: "IS0001", description: "Imposto Seletivo", value: 20 },
+            { origin: "CONFIGURATOR", code: "FCP001", description: "Fundo Combate Pobreza", value: 30 }
+        ],
+        xray: { rows: [] }
+    };
+
+    const summary = taxStudio.computeTaxTransitionSummary(simSample);
+    assert.equal(summary.legacyTotal, 272.5, "Legado deve somar apenas tributos legados (sem falso positivo de ISS/PIS/INSS em IS)");
+    assert.equal(summary.legacyCount, 5);
+    assert.equal(summary.breakdown.ibs, 100, "IBS deve ser isolado");
+    assert.equal(summary.breakdown.cbs, 85, "CBS deve ser isolado");
+    assert.equal(summary.breakdown.is, 20, "IS (Imposto Seletivo) deve ser isolado");
+    assert.equal(summary.reformaTotal, 205, "Reforma total deve somar IBS + CBS + IS");
+    assert.equal(summary.reformaCount, 3);
+    assert.equal(summary.otherConfTotal, 30, "Regras F2B fora de IBS/CBS/IS devem ficar em Outros Configurador");
+    assert.equal(summary.otherConfCount, 1);
+    assert.equal(summary.deltaReformaVsLegacy, -67.5, "Delta Reforma - Legado deve ser -67.50");
+    assert.ok(Math.abs(summary.legacyRate - 27.25) < 0.001);
+    assert.ok(Math.abs(summary.reformaRate - 20.5) < 0.001);
+
+    // 3. Render HTML for Transition card
+    const transHtml = taxStudio.renderTaxTransitionHtml(summary);
+    assert.ok(transHtml.includes("Legado Atual (TES)") && transHtml.includes("Reforma (IBS / CBS / IS)"), "Card de transicao deve exibir blocos Legado e Reforma");
+    assert.ok(transHtml.includes("<strong>IBS</strong>") && transHtml.includes("<strong>CBS</strong>") && transHtml.includes("<strong>IS</strong>"), "Card deve exibir pills IBS/CBS/IS");
+    assert.ok(transHtml.includes("Outros Configurador (F2B)"), "Card deve exibir Outros Configurador quando houver regras F2B nao-reforma");
+    assert.ok(transHtml.includes("taxstudio-transition-bar"), "Card deve renderizar barra proporcional");
+    assert.ok(transHtml.includes("taxstudio-delta-neg"), "Delta negativo deve aplicar classe visual positiva de reducao");
+
+    // 4. Report integration
+    const repCfg = taxStudio.buildSimulationReportConfig(simSample, null, null);
+    const transSec = repCfg.sections.find((s) => s.title.includes("Transicao Tributaria"));
+    assert.ok(transSec, "Relatorio consolidado deve conter secao Transicao Tributaria");
+    assert.ok(Array.isArray(transSec.rows[0]) && transSec.rows[0][0] === "Legado Atual (TES)", "Secao Transicao Tributaria deve usar arrays posicionais");
+    assert.ok(transSec.rows.some((r) => r[0] === "Reforma Total (IBS + CBS + IS)"), "Secao deve totalizar Reforma IBS+CBS+IS");
+
+    // 5. Contracts in view.tlpp, CSS and JS
+    const viewSrc = fs.readFileSync(path.join(rootDir, "src/fw.webex.tax.studio/mvc/view/fw.webex.tax.studio.view.tlpp"), "utf8");
+    const cssSrc = fs.readFileSync(path.join(rootDir, "src/resource/css/fw.webex.tax.studio.css"), "utf8");
+    const jsSrc = fs.readFileSync(path.join(rootDir, "src/resource/js/fw.webex.tax.studio.js"), "utf8");
+    assert.ok(viewSrc.includes('SetFixedID("tax-sim-transition")'), "View deve declarar container #tax-sim-transition em BuildResultsPanel");
+    assert.ok(cssSrc.includes(".taxstudio-transition-grid") && cssSrc.includes(".taxstudio-transition-bar"), "CSS deve estilizar grid e barra de transicao");
+    assert.ok(jsSrc.includes("data-taxstudio-audit-sim") && jsSrc.includes("activateDynTab"), "JS deve conectar drill-down da Auditoria F2B para Tab 1");
 });

@@ -4,6 +4,19 @@ Todas as alterações relevantes neste projeto serão documentadas neste arquivo
 
 O formato segue a recomendação de [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/).
 
+## [0.4.0] - 2026-12-17
+
+### Adicionado
+- **Drill-Down da Auditoria F2B → Simulação (1 clique)**:
+  - Nova coluna **Ação** com botão **Simular** (`data-taxstudio-audit-sim`) em cada linha da tabela **4. Auditoria F2B (Filial)** (`renderAuditBatchHtml`).
+  - Clique delegado em `bindDynamicScenarioGenerator` alterna automaticamente para o Modo Dinâmico e a aba **1. Por Regra F2B**, preenche o código da regra (`#tax-dyn-rule`), sincroniza a operação (`E`/`S`) da auditoria e dispara **Montar & Simular Regra**.
+- **Visão de Transição Tributária (Legado × Reforma IBS / CBS / IS)**:
+  - Classificador puro `computeTaxTransitionSummary(simData)` e renderizador `renderTaxTransitionHtml(summary)` segregando **Legado Atual (TES)**, **Reforma Tributária (`IBS`, `CBS` e `IS` / Imposto Seletivo)** sem falsos positivos em `ISS`/`PIS`/`INSS`, e **Outros Configurador (F2B)** para regras não-reforma.
+  - Novo card **Transição Tributária (Legado × Reforma IBS / CBS / IS)** (`#tax-sim-transition`) na aba **Cálculos** (`BuildResultsPanel()` em `fw.webex.tax.studio.view.tlpp`) com KPIs por regime, pills IBS/CBS/IS, **Delta (Reforma − Legado)** em R$ e p.p., e barra proporcional multi-tema (`fw.webex.tax.studio.css`).
+  - Nova seção **Transição Tributária (Legado × Reforma IBS/CBS/IS)** integrada automaticamente em `buildSimulationReportConfig()` (Relatório Consolidado, Carrossel e Pacote `.ZIP`).
+- **Suíte de Testes (`tests/tax-studio-runtime.test.mjs`, 26/26 passando)**:
+  - Novo teste `[V0.4.0][DRILLDOWN][TRANSITION]` cobrindo botão **Simular** com proteção XSS, classificação Legado × IBS/CBS/IS × Outros F2B, renderização do card, seção no Relatório Consolidado e contratos de View/CSS/JS.
+
 ## [0.3.0] - 2026-12-17
 
 ### Adicionado

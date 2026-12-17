@@ -668,7 +668,7 @@
             return html.join("");
         }
         html.push('<div class="table-responsive"><table class="table table-sm table-hover mb-0 taxstudio-table">');
-        html.push('<thead><tr><th>Regra F2B</th><th>Descricao</th><th>Status</th><th>Partic.</th><th>Produto</th><th class="text-end">Vlr. Regra</th><th class="text-end">Carga</th><th>Diagnostico</th></tr></thead><tbody>');
+        html.push('<thead><tr><th>Regra F2B</th><th>Descricao</th><th>Status</th><th>Partic.</th><th>Produto</th><th class="text-end">Vlr. Regra</th><th class="text-end">Carga</th><th>Diagnostico</th><th class="text-center">Acao</th></tr></thead><tbody>');
         rows.forEach(function (r) {
             var st = String(r.status || "");
             var badgeCls = st === "TRIGGERED" ? "bg-success" : (st === "ERROR" ? "bg-danger" : "bg-warning text-dark");
@@ -682,9 +682,176 @@
             html.push('<td class="text-end">' + safe.escHtml(fmtMoney(r.ruleTaxValue || 0)) + "</td>");
             html.push('<td class="text-end">' + safe.escHtml(fmtRate(r.effectiveRate || 0)) + "</td>");
             html.push("<td>" + safe.escHtml(r.diagnostic || "") + "</td>");
+            var safeRule = String(r.ruleCode || "").trim();
+            var simBtn = safeRule
+                ? '<button type="button" class="btn btn-sm taxstudio-filter-btn py-0 px-2" data-taxstudio-audit-sim="' + safe.escHtml(safeRule) + '" title="Montar e simular esta regra F2B">Simular</button>'
+                : "-";
+            html.push('<td class="text-center">' + simBtn + "</td>");
             html.push("</tr>");
         });
         html.push("</tbody></table></div>");
+        return html.join("");
+    }
+
+    function classifyTransitionTax(tax) {
+        var t = tax || {};
+        var origin = String(t.origin || "LEGACY").toUpperCase();
+        var hay = (String(t.code || "") + " " + String(t.description || "")).toUpperCase();
+        var isIbs = /(^|[^A-Z])IBS([^A-Z]|$)|IMPOSTO\s+SOBRE\s+BENS/.test(hay);
+        var isCbs = /(^|[^A-Z])CBS([^A-Z]|$)|CONTRIBUIC(?:AO|A|O).{0,12}BENS/.test(hay);
+        var isSel = /(^|[^A-Z])IS(?:[0-9_\-]|$|\s)|IMPOSTO\s+SELETIVO/.test(hay) && !/(^|[^A-Z])ISS([^A-Z]|$)/.test(hay);
+        if (isIbs) { return { group: "REFORMA", sub: "ibs" }; }
+        if (isCbs) { return { group: "REFORMA", sub: "cbs" }; }
+        if (isSel) { return { group: "REFORMA", sub: "is" }; }
+        if (origin === "CONFIGURATOR") { return { group: "OTHER_CONF", sub: "other" }; }
+        return { group: "LEGACY", sub: "legacy" };
+    }
+
+    function computeTaxTransitionSummary(simData) {
+        var data = simData || {};
+        var sum = data.summary || data.totals || {};
+        var taxes = Array.isArray(data.taxes) ? data.taxes : [];
+        var merch = Number(sum.merchandiseTotal !== undefined ? sum.merchandiseTotal : (sum.merchandise || 0));
+        if (!isFinite(merch) || merch < 0) { merch = 0; }
+
+        var legacyTotal = 0;
+        var legacyCount = 0;
+        var reformaTotal = 0;
+        var reformaCount = 0;
+        var otherConfTotal = 0;
+        var otherConfCount = 0;
+        var breakdown = { ibs: 0, cbs: 0, is: 0 };
+        var counts = { ibs: 0, cbs: 0, is: 0 };
+
+        taxes.forEach(function (t) {
+            var val = Number(t && t.value ? t.value : 0);
+            if (!isFinite(val)) { val = 0; }
+            var cls = classifyTransitionTax(t);
+            if (cls.group === "REFORMA") {
+                reformaTotal += val;
+                reformaCount += 1;
+                breakdown[cls.sub] += val;
+                counts[cls.sub] += 1;
+            } else if (cls.group === "OTHER_CONF") {
+                otherConfTotal += val;
+                otherConfCount += 1;
+            } else {
+                legacyTotal += val;
+                legacyCount += 1;
+            }
+        });
+
+        var combinedTotal = legacyTotal + reformaTotal + otherConfTotal;
+        var pct = function (v) { return merch > 0 ? (v / merch) * 100 : 0; };
+        var share = function (v) { return combinedTotal > 0 ? (v / combinedTotal) * 100 : 0; };
+        var legacyRate = pct(legacyTotal);
+        var reformaRate = pct(reformaTotal);
+        var otherConfRate = pct(otherConfTotal);
+        var combinedRate = pct(combinedTotal);
+
+        return {
+            merchandiseTotal: merch,
+            legacyTotal: legacyTotal,
+            legacyCount: legacyCount,
+            legacyRate: legacyRate,
+            legacySharePct: share(legacyTotal),
+            reformaTotal: reformaTotal,
+            reformaCount: reformaCount,
+            reformaRate: reformaRate,
+            reformaSharePct: share(reformaTotal),
+            otherConfTotal: otherConfTotal,
+            otherConfCount: otherConfCount,
+            otherConfRate: otherConfRate,
+            otherConfSharePct: share(otherConfTotal),
+            combinedTotal: combinedTotal,
+            combinedRate: combinedRate,
+            deltaReformaVsLegacy: reformaTotal - legacyTotal,
+            deltaRatePp: reformaRate - legacyRate,
+            breakdown: breakdown,
+            counts: counts,
+            rates: {
+                ibs: pct(breakdown.ibs),
+                cbs: pct(breakdown.cbs),
+                is: pct(breakdown.is)
+            },
+            hasLegacy: legacyCount > 0 || legacyTotal > 0,
+            hasReforma: reformaCount > 0 || reformaTotal > 0,
+            hasOtherConf: otherConfCount > 0 || otherConfTotal > 0
+        };
+    }
+
+    function renderTaxTransitionHtml(input) {
+        var safe = getSafe();
+        var s = (input && Array.isArray(input.taxes)) ? computeTaxTransitionSummary(input) : (input || computeTaxTransitionSummary({}));
+        if (!s.hasLegacy && !s.hasReforma && !s.hasOtherConf) {
+            return '<div class="text-muted small">Nenhum tributo calculado para compor a transicao tributaria.</div>';
+        }
+        var deltaCls = s.deltaReformaVsLegacy > 0.004 ? "taxstudio-delta-pos" : (s.deltaReformaVsLegacy < -0.004 ? "taxstudio-delta-neg" : "");
+        var html = [];
+        html.push('<div class="taxstudio-transition-grid">');
+
+        html.push('<div class="taxstudio-transition-tile">');
+        html.push('<div class="taxstudio-transition-label">Legado Atual (TES)</div>');
+        html.push('<div class="taxstudio-transition-val">' + safe.escHtml(fmtMoney(s.legacyTotal)) + "</div>");
+        html.push('<div class="taxstudio-transition-meta">' + safe.escHtml(fmtRate(s.legacyRate)) + " &middot; " + safe.escHtml(String(s.legacyCount)) + " tributo(s)</div>");
+        html.push("</div>");
+
+        html.push('<div class="taxstudio-transition-tile">');
+        html.push('<div class="taxstudio-transition-label">Reforma (IBS / CBS / IS)</div>');
+        html.push('<div class="taxstudio-transition-val">' + safe.escHtml(fmtMoney(s.reformaTotal)) + "</div>");
+        html.push('<div class="taxstudio-transition-meta">' + safe.escHtml(fmtRate(s.reformaRate)) + " &middot; " + safe.escHtml(String(s.reformaCount)) + " regra(s)</div>");
+        html.push('<div class="taxstudio-transition-pills">');
+        html.push('<span class="taxstudio-transition-pill"><strong>IBS</strong> ' + safe.escHtml(fmtMoney(s.breakdown.ibs)) + "</span>");
+        html.push('<span class="taxstudio-transition-pill"><strong>CBS</strong> ' + safe.escHtml(fmtMoney(s.breakdown.cbs)) + "</span>");
+        html.push('<span class="taxstudio-transition-pill"><strong>IS</strong> ' + safe.escHtml(fmtMoney(s.breakdown.is)) + "</span>");
+        html.push("</div>");
+        html.push("</div>");
+
+        html.push('<div class="taxstudio-transition-tile">');
+        html.push('<div class="taxstudio-transition-label">Delta (Reforma - Legado)</div>');
+        html.push('<div class="taxstudio-transition-val ' + deltaCls + '">' + safe.escHtml(fmtSignedMoney(s.deltaReformaVsLegacy)) + "</div>");
+        html.push('<div class="taxstudio-transition-meta">' + safe.escHtml(fmtSignedRate(s.deltaRatePp)) + " p.p. sobre mercadoria</div>");
+        html.push("</div>");
+
+        html.push('<div class="taxstudio-transition-tile">');
+        if (s.hasOtherConf) {
+            html.push('<div class="taxstudio-transition-label">Outros Configurador (F2B)</div>');
+            html.push('<div class="taxstudio-transition-val">' + safe.escHtml(fmtMoney(s.otherConfTotal)) + "</div>");
+            html.push('<div class="taxstudio-transition-meta">' + safe.escHtml(fmtRate(s.otherConfRate)) + " &middot; " + safe.escHtml(String(s.otherConfCount)) + " regra(s) nao IBS/CBS/IS</div>");
+        } else {
+            html.push('<div class="taxstudio-transition-label">Carga Combinada (Transicao)</div>');
+            html.push('<div class="taxstudio-transition-val">' + safe.escHtml(fmtMoney(s.combinedTotal)) + "</div>");
+            html.push('<div class="taxstudio-transition-meta">' + safe.escHtml(fmtRate(s.combinedRate)) + " sobre mercadoria</div>");
+        }
+        html.push("</div>");
+        html.push("</div>");
+
+        if (s.combinedTotal > 0) {
+            var legW = Math.max(0, Math.min(100, s.legacySharePct));
+            var refW = Math.max(0, Math.min(100, s.reformaSharePct));
+            var othW = Math.max(0, Math.min(100, s.otherConfSharePct));
+            html.push('<div class="taxstudio-transition-bar" role="img" aria-label="Distribuicao da carga tributaria por regime">');
+            if (legW > 0) {
+                html.push('<div class="taxstudio-transition-seg-legacy" style="width:' + legW.toFixed(2) + '%" title="Legado (TES): ' + safe.escHtml(fmtRate(legW)) + '"></div>');
+            }
+            if (refW > 0) {
+                html.push('<div class="taxstudio-transition-seg-reforma" style="width:' + refW.toFixed(2) + '%" title="Reforma (IBS/CBS/IS): ' + safe.escHtml(fmtRate(refW)) + '"></div>');
+            }
+            if (othW > 0) {
+                html.push('<div class="taxstudio-transition-seg-other" style="width:' + othW.toFixed(2) + '%" title="Outros Configurador (F2B): ' + safe.escHtml(fmtRate(othW)) + '"></div>');
+            }
+            html.push("</div>");
+            html.push('<div class="d-flex flex-wrap gap-3 mt-1 taxstudio-transition-meta">');
+            html.push("<span>Legado: " + safe.escHtml(fmtRate(legW)) + "</span>");
+            html.push("<span>Reforma (IBS/CBS/IS): " + safe.escHtml(fmtRate(refW)) + "</span>");
+            if (othW > 0) {
+                html.push("<span>Outros F2B: " + safe.escHtml(fmtRate(othW)) + "</span>");
+            }
+            html.push("</div>");
+        }
+        if (!s.hasReforma) {
+            html.push('<div class="taxstudio-transition-meta mt-1">Nenhuma regra IBS/CBS/IS identificada nesta simulacao (classificacao automatica por codigo/descricao IBS, CBS ou IS).</div>');
+        }
         return html.join("");
     }
 
@@ -842,6 +1009,32 @@
                 title: "Auditoria de Cobertura F2B (Lote da Filial)",
                 columns: audCols,
                 rows: audRows
+            });
+        }
+        if (taxes.length > 0) {
+            var trans = computeTaxTransitionSummary(data);
+            var transCols = [
+                { title: "Regime / Tributo", align: "left" },
+                { title: "Qtd.", align: "center" },
+                { title: "Valor (R$)", align: "right" },
+                { title: "Aliq. Efetiva (%)", align: "right" },
+                { title: "Participacao (%)", align: "right" }
+            ];
+            var transRows = [
+                ["Legado Atual (TES)", String(trans.legacyCount), fmtMoney(trans.legacyTotal), fmtRate(trans.legacyRate), fmtRate(trans.legacySharePct)],
+                ["Reforma - IBS", String(trans.counts.ibs), fmtMoney(trans.breakdown.ibs), fmtRate(trans.rates.ibs), "-"],
+                ["Reforma - CBS", String(trans.counts.cbs), fmtMoney(trans.breakdown.cbs), fmtRate(trans.rates.cbs), "-"],
+                ["Reforma - IS (Seletivo)", String(trans.counts.is), fmtMoney(trans.breakdown.is), fmtRate(trans.rates.is), "-"],
+                ["Reforma Total (IBS + CBS + IS)", String(trans.reformaCount), fmtMoney(trans.reformaTotal), fmtRate(trans.reformaRate), fmtRate(trans.reformaSharePct)]
+            ];
+            if (trans.hasOtherConf) {
+                transRows.push(["Outros Configurador (F2B)", String(trans.otherConfCount), fmtMoney(trans.otherConfTotal), fmtRate(trans.otherConfRate), fmtRate(trans.otherConfSharePct)]);
+            }
+            transRows.push(["Delta (Reforma - Legado)", "-", fmtSignedMoney(trans.deltaReformaVsLegacy), fmtSignedRate(trans.deltaRatePp), "-"]);
+            sections.push({
+                title: "Transicao Tributaria (Legado x Reforma IBS/CBS/IS)",
+                columns: transCols,
+                rows: transRows
             });
         }
         return {
@@ -1401,9 +1594,13 @@
 
         function refreshResultsView() {
             if (!doc || !lastSimData) { return; }
+            var transEl = doc.getElementById("tax-sim-transition");
             var matrixEl = doc.getElementById("tax-sim-items-matrix");
             var resEl = doc.getElementById("tax-sim-results");
             var selEl = doc.getElementById("tax-sim-item-filter");
+            if (transEl) {
+                transEl.innerHTML = renderTaxTransitionHtml(computeTaxTransitionSummary(lastSimData));
+            }
             if (matrixEl) {
                 matrixEl.innerHTML = renderItemMatrixHtml(lastSimData.items, activeItemFilter);
             }
@@ -2021,15 +2218,20 @@
             invoice: doc.getElementById("taxstudio-dyn-pane-invoice"),
             audit: doc.getElementById("taxstudio-dyn-pane-audit")
         };
+        function activateDynTab(key) {
+            var target = String(key || "rule");
+            dynTabs.forEach(function (b) {
+                b.classList.toggle("active", (b.getAttribute("data-dyn-tab") || "rule") === target);
+            });
+            Object.keys(paneMap).forEach(function (k) {
+                if (paneMap[k]) {
+                    paneMap[k].classList.toggle("d-none", k !== target);
+                }
+            });
+        }
         dynTabs.forEach(function (tabBtn) {
             tabBtn.addEventListener("click", function () {
-                var key = tabBtn.getAttribute("data-dyn-tab") || "rule";
-                dynTabs.forEach(function (b) { b.classList.toggle("active", b === tabBtn); });
-                Object.keys(paneMap).forEach(function (k) {
-                    if (paneMap[k]) {
-                        paneMap[k].classList.toggle("d-none", k !== key);
-                    }
-                });
+                activateDynTab(tabBtn.getAttribute("data-dyn-tab") || "rule");
             });
         });
 
@@ -2435,6 +2637,28 @@
                 });
             });
         }
+
+        if (auditBox) {
+            auditBox.addEventListener("click", function (ev) {
+                var btn = ev.target && ev.target.closest ? ev.target.closest("[data-taxstudio-audit-sim]") : null;
+                if (!btn) { return; }
+                var rCode = String(btn.getAttribute("data-taxstudio-audit-sim") || "").trim();
+                if (!rCode) { return; }
+                applySimInputMode("dynamic");
+                activateDynTab("rule");
+                var ruleInp = doc.getElementById("tax-dyn-rule");
+                if (ruleInp) { ruleInp.value = rCode; }
+                var opAudit = doc.getElementById("tax-dyn-audit-op");
+                var opRule = doc.getElementById("tax-dyn-rule-op");
+                if (opAudit && opRule && (opAudit.value === "E" || opAudit.value === "S")) {
+                    opRule.value = opAudit.value;
+                }
+                syncDynamicFieldLocks();
+                if (btnSeedRule && typeof btnSeedRule.click === "function") {
+                    btnSeedRule.click();
+                }
+            });
+        }
     }
 
     function boot() {
@@ -2654,6 +2878,8 @@
         renderMemoryModalHtml: renderMemoryModalHtml,
         buildMemoryMarkdown: buildMemoryMarkdown,
         renderAuditBatchHtml: renderAuditBatchHtml,
+        computeTaxTransitionSummary: computeTaxTransitionSummary,
+        renderTaxTransitionHtml: renderTaxTransitionHtml,
         resolveDynamicFieldStates: resolveDynamicFieldStates,
         renderResolvedScenarioBarHtml: renderResolvedScenarioBarHtml,
         buildSimulationReportConfig: buildSimulationReportConfig,

@@ -413,3 +413,80 @@
     border: 1px solid var(--taxstudio-border);
     color: var(--taxstudio-text);
 }
+/* Visao de Transicao Tributaria (Legado x Reforma IBS/CBS/IS) */
+.taxstudio-transition-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+    gap: 0.5rem;
+    margin-bottom: 0.65rem;
+}
+
+.taxstudio-transition-tile {
+    padding: 0.5rem 0.65rem;
+    border-radius: 0.35rem;
+    border: 1px solid var(--taxstudio-border);
+    background-color: color-mix(in srgb, var(--taxstudio-accent) 5%, transparent);
+}
+
+.taxstudio-transition-label {
+    font-size: 0.72rem;
+    color: var(--taxstudio-muted);
+    text-transform: uppercase;
+    letter-spacing: 0.02em;
+}
+
+.taxstudio-transition-val {
+    font-size: 1rem;
+    font-weight: 700;
+    color: var(--taxstudio-text);
+    line-height: 1.25;
+}
+
+.taxstudio-transition-meta {
+    font-size: 0.75rem;
+    color: var(--taxstudio-muted);
+}
+
+.taxstudio-transition-pills {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.3rem;
+    margin-top: 0.3rem;
+}
+
+.taxstudio-transition-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.2rem;
+    padding: 0.08rem 0.4rem;
+    border-radius: 0.25rem;
+    font-size: 0.72rem;
+    border: 1px solid var(--taxstudio-border);
+    background-color: color-mix(in srgb, var(--taxstudio-accent) 14%, transparent);
+    color: var(--taxstudio-text);
+}
+
+.taxstudio-transition-bar {
+    display: flex;
+    width: 100%;
+    height: 10px;
+    border-radius: 999px;
+    overflow: hidden;
+    background-color: color-mix(in srgb, var(--taxstudio-border) 55%, transparent);
+    border: 1px solid var(--taxstudio-border);
+}
+
+.taxstudio-transition-seg-legacy {
+    background-color: var(--taxstudio-warn);
+    height: 100%;
+}
+
+.taxstudio-transition-seg-reforma {
+    background-color: var(--taxstudio-accent);
+    height: 100%;
+}
+
+.taxstudio-transition-seg-other {
+    background-color: var(--taxstudio-ok);
+    height: 100%;
+}

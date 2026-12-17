@@ -2,7 +2,7 @@
 
 > **Fonte única de verdade** para o planejamento evolutivo do `fw.webex.tax.studio`.
 >
-> **Última conciliação:** `2026-12-17` (`v0.3.0` publicada · Dependência mínima: `FWWebEx >= fw.webex-v2026.12.17-22.1.1.8.1` · `25/25` testes Node.js aprovados).
+> **Última conciliação:** `2026-12-17` (`v0.4.0` pronta para publicação · Dependência mínima: `FWWebEx >= fw.webex-v2026.12.17-22.1.1.8.1` · `26/26` testes Node.js aprovados).
 
 ---
 
@@ -43,6 +43,6 @@
 ## Fase 6 — Próxima Evolução (`v0.4.0` — Regressão Fiscal, Multi-Filial & Reforma Tributária)
 - [ ] **Suíte de Cenários Salvos & Regressão Fiscal (`WebExStateStore`):** salvar e recarregar cenários favoritos por usuário/empresa (`PROFILE`), permitindo disparar bateria de regressão em lote (Antes × Depois de alterar regras `F2B` ou atualizar pacotes TOTVS) com Diff automático
 - [ ] **Comparativo Multi-Filial (`SM0`):** selecionar 2+ filiais na árvore `SM0` e executar o mesmo cenário em sequência, exibindo matriz comparativa de carga efetiva, regras `F2B` disparadas e diferenças entre UFs
-- [ ] **Drill-Down Auditoria F2B → Simulação:** ao clicar em qualquer regra na aba **4. Auditoria F2B (Filial)**, preencher automaticamente a aba **1. Por Regra F2B** e simular em 1 clique
-- [ ] **Visão de Transição Tributária (Legado × IBS/CBS/IS):** painel comparativo segregando tributos legados (ICMS/IPI/PIS/COFINS) dos novos tributos da Reforma cadastrados no Configurador (`FISA170`), com análise de impacto na carga efetiva
+- [x] **Drill-Down Auditoria F2B → Simulação (`v0.4.0`):** ao clicar em qualquer regra na aba **4. Auditoria F2B (Filial)**, preencher automaticamente a aba **1. Por Regra F2B** e simular em 1 clique
+- [x] **Visão de Transição Tributária (Legado × IBS/CBS/IS) (`v0.4.0`):** painel comparativo segregando tributos legados (ICMS/IPI/PIS/COFINS) dos novos tributos da Reforma cadastrados no Configurador (`FISA170`), com análise de impacto na carga efetiva
 - [ ] **Documentação Visual & Regressão de Payloads:** guia completo de instalação, compilação e uso com prints/GIFs reais e bateria adicional de testes de regressão de payloads fiscais
