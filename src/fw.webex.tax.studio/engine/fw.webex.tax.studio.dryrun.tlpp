@@ -111,6 +111,9 @@ method Simulate(jParams) class WebExTaxDryRunEngine
     local oAuditor    as object
     local oError      as object
     local oInspector  as object
+    private lMsHelpAuto    := .T. as logical
+    private lMsErroAuto    := .F. as logical
+    private lAutoErrNoFile := .T. as logical
 
     paramtype 1 var jParams as json
 
@@ -198,7 +201,8 @@ method Simulate(jParams) class WebExTaxDryRunEngine
         if (!lUseFornec)
             dbSelectArea("SA1")
             SA1->(dbSetOrder(1))
-            if (SA1->(dbSeek(xFilial("SA1") + PadR(cCliFor, TamSX3("A1_COD")[1]) + PadR(cLoja, TamSX3("A1_LOJA")[1]))))
+            if (SA1->(dbSeek(xFilial("SA1") + PadR(cCliFor, TamSX3("A1_COD")[1]) + PadR(cLoja, TamSX3("A1_LOJA")[1]))) .or. SA1->(dbSeek(xFilial("SA1") + PadR(cCliFor, TamSX3("A1_COD")[1]))))
+                cLoja      := AllTrim(SA1->A1_LOJA)
                 cPartName  := AllTrim(SA1->A1_NOME)
                 cTipoCli   := AllTrim(SA1->A1_TIPO)
                 cStateDest := AllTrim(SA1->A1_EST)
@@ -208,7 +212,8 @@ method Simulate(jParams) class WebExTaxDryRunEngine
         else
             dbSelectArea("SA2")
             SA2->(dbSetOrder(1))
-            if (SA2->(dbSeek(xFilial("SA2") + PadR(cCliFor, TamSX3("A2_COD")[1]) + PadR(cLoja, TamSX3("A2_LOJA")[1]))))
+            if (SA2->(dbSeek(xFilial("SA2") + PadR(cCliFor, TamSX3("A2_COD")[1]) + PadR(cLoja, TamSX3("A2_LOJA")[1]))) .or. SA2->(dbSeek(xFilial("SA2") + PadR(cCliFor, TamSX3("A2_COD")[1]))))
+                cLoja      := AllTrim(SA2->A2_LOJA)
                 cPartName  := AllTrim(SA2->A2_NOME)
                 cTipoCli   := AllTrim(SA2->A2_TIPO)
                 cStateDest := AllTrim(SA2->A2_EST)

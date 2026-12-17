@@ -2,9 +2,9 @@
 
 > **Emulador, Raio-X e Laboratório Visual para o Configurador de Tributos do TOTVS Protheus**, construído como aplicativo standalone sobre o framework **[FWWebEx](https://github.com/DNATechByNaldoDJ/fw.webex)**.
 
-![Status](https://img.shields.io/badge/status-v0.2.0%20%2F%20Fases%200--4-blue)
+![Status](https://img.shields.io/badge/status-v0.3.0%20%2F%20Fases%200--4-blue)
 ![Platform](https://img.shields.io/badge/platform-TOTVS%20Protheus%20(TLPP%20%2F%20AdvPL)-blue)
-![Dependency](https://img.shields.io/badge/dependency-FWWebEx%20%3E%3D%2021.3.1-informational)
+![Dependency](https://img.shields.io/badge/dependency-FWWebEx%20%3E%3D%2022.1.1.8.1-informational)
 ![License](https://img.shields.io/badge/license-MIT-green)
 
 ---
@@ -20,7 +20,7 @@ O **WebExTaxStudio** resolve essa dor oferecendo uma interface web interativa (s
 ## Principais Recursos
 
 - **Diagnóstico de Ambiente (Fase 0):** Verificação *Read-Only* do ambiente Protheus, funções `MATXFIS` (`SaveInter`/`RestInter`/`MaFis*`) e dicionário fiscal (`F2B`, `F20`–`F28`, `CIN`, `SF4`, `SB1`, `SA1`, `SA2`, `F2D`, `CJ3`).
-- **Playground Dry-Run & Simulação Dinâmica (Fase 1):** Simulação multi-item por Filial (`SM0`), Entrada/Saída, Tipo de Documento (`N`/`D`/`B`), Data de Referência, Participante (`SA1`/`SA2`), Produtos (`SB1`), TES (`SF4`), CFOP e *overrides* em memória (UF e NCM), além de gerador dinâmico por **Regra `F2B`** e **Lote Multi-Produto**.
+- **Playground Dry-Run & Gerador Dinâmico Auto-Suficiente (Fase 1 / v0.3.0):** Alternância explícita **Manual × Gerador Dinâmico** (com formulário manual travado como espelho somente leitura + ação *Transferir para Manual*), escopo por dimensão (`MATCH` / `NOMATCH` / `MANUAL` com bloqueio contextual) para **Vigência (`F2B`)**, **Participante (`F22`)**, **Produto (`F24`)**, **CFOP (`F23`)** e **UF Destino (`F21`)**, **Lote SB1 / CSV** auto-suficiente, **Clone de NF (`SD1`/`SD2`)** e **Auditoria F2B da Filial**.
 - **Raio-X de Match / No-Match (`F2B`) (Fase 2):** Semáforo visual avaliando os 5 portões de elegibilidade (Vigência, UF `F21`, Participante `F22`, Produto `F24`, Operação/CFOP `F23`) para cada item simulado.
 - **Árvore de Composição e Fórmulas (`CIN` / `F27` / `F28`) (Fase 3):** Decomposição passo a passo de base, alíquota, reduções e efeito cascata entre tributos (convivência Legado TES × Configurador `F2B` / IBS / CBS).
 - **Comparador de Cenários Diff (Fase 4):** Comparação lado a lado (**Cenário A** vs. **Cenário B**) a partir do histórico de simulações da sessão, com exportação de evidências em Markdown (e evolução para `WebExReport` / `WebExFileConverter`).

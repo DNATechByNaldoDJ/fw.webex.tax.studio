@@ -113,7 +113,7 @@ method Dispatch(jRequest) class WebExTaxStudioDispatcher
             case cAction == FWWEBEX_TAX_STUDIO_ACT_SEED
                 oSeeder := WebExTaxScenarioBuilder():New()
                 nMaxItm := iif(jParams:HasProperty("maxItems") .and. ValType(jParams["maxItems"]) == "N", jParams["maxItems"], 6)
-                jData   := oSeeder:BuildFromRule(jParams["ruleCode"], jParams["productMode"], jParams["customProduct"], jParams["operationType"], jParams["docType"], nMaxItm)
+                jData   := oSeeder:BuildFromRule(jParams["ruleCode"], jParams["productMode"], jParams["customProduct"], jParams["operationType"], jParams["docType"], nMaxItm, jParams)
                 jResp   := self:BuildSuccess(cReqId, cAction, jData)
                 FreeObj(@oSeeder)
 

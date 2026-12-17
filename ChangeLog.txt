@@ -2,10 +2,38 @@
      * Change  ! Fix  % Optimize  + Add  - Remove  ; Comment
    Entries may not always be in chronological/commit order.
    See license at the end of file.
-   (Get-Date).ToUniversalTime().ToString("yyyy-MM-dd HH:mm")+" UTC naldodj (Release fw.webex.tax.studio-v0.2.0)"
+   (Get-Date).ToUniversalTime().ToString("yyyy-MM-dd HH:mm")+" UTC naldodj (Release fw.webex.tax.studio-v0.3.0)"
  */
 
-2026-12-17 11:10 UTC naldodj (Release v0.2.0: Hardening Fiscal MATXFIS/FISA170, Relatorio Consolidado & Gerador em Lote TaxStudio)
+2026-12-17 16:20 UTC naldodj (Release v0.3.0: Gerador Dinamico Auto-Suficiente, Escopo Match/No-Match & Correcoes F3/MATXFIS)
+  Release fw.webex.tax.studio-v0.3.0 (Dependencia minima: FWWebEx >= fw.webex-v2026.12.17-22.1.1.8.1)
+
+  - Gerador Dinamico Auto-Suficiente (Manual x Gerador Dinamico):
+    * Updated src/fw.webex.tax.studio/mvc/view/fw.webex.tax.studio.view.tlpp + src/resource/js/fw.webex.tax.studio.js + src/resource/css/fw.webex.tax.studio.css:
+      + Alternancia explicita Manual x Gerador Dinamico travando o formulario manual como espelho somente leitura + Transferir para Manual
+      + Aba 1 (Por Regra F2B) 100% auto-suficiente: Operacao AUTO (F23/F22), Tipo Doc, Vigencia (IN/OUT/MANUAL) e escopos por dimensao
+        (Participante F22, Produto F24, CFOP F23, UF Destino F21) com bloqueio contextual dos campos manuais/F3
+      + Aba 2 (Lote SB1 / CSV) 100% auto-suficiente com Operacao, Tipo Doc, Data Ref. e Participante AUTO/MANUAL proprios
+      + Barra de Cenario Resolvido com chips consolidados do cenario montado
+    * Updated src/fw.webex.tax.studio/engine/fw.webex.tax.studio.scenario.tlpp + src/fw.webex.tax.studio/core/fw.webex.tax.studio.dispatcher.tlpp:
+      + BuildFromRule() estendido com jOptions (InferRuleOperation, FindParticipantByMode, FindNonRuleUF, FindNonRuleCFOP, vigMode e resolved)
+      + BuildBatchFromSB1() auto-suficiente (resolucao automatica de SA1/SA2 ativo quando participantMode=AUTO)
+      ! Fixed FindMatchingParticipant() ignorando A1_MSBLQL/A2_MSBLQL == "1" e priorizando cadastros ativos fora de "NAO USAR"
+      ! Fixed posicionamento SB1 por item em BuildFromRule() e validacao SF4 (F4_MSBLQL + E/S) em ResolveItemTES()
+
+  - Correcoes F3, Grid de Itens & Estabilidade MATXFIS:
+    ! Fixed src/fw.webex.tax.studio/mvc/view/fw.webex.tax.studio.view.tlpp:
+      + Adicionado data-fwwebex-lookup-target em todos os 5 botoes F3 do Gerador Dinamico
+    ! Fixed src/fw.webex.tax.studio/engine/fw.webex.tax.studio.dryrun.tlpp:
+      + Adicionado private lMsHelpAuto := .T. / lMsErroAuto := .F. / lAutoErrNoFile := .T. para suprimir Help() modal bloqueante na TWebChannel
+      + Fallback de dbSeek por codigo em SA1/SA2 quando houver divergencia de loja
+    ! Fixed src/resource/js/fw.webex.tax.studio.js:
+      + setManualFormLocked() preserva [data-fwwebex-browse-refresh], paginacao, busca e exportacao; refresh da grade serializado apos simulate()
+    * Updated include/fw.webex.tax.studio.th + README.md + CHANGELOG.md + tests/tax-studio-runtime.test.mjs:
+      + Bump FWWEBEX_TAX_STUDIO_VERSION para "0.3.0"
+      + 25/25 testes Node.js passando (incluindo [DYNAMIC][V0.3.0], [GUARDRAIL][TLPP], [GUARDRAIL][F3] e [GUARDRAIL][DYNAMIC-SIM])
+
+2026-12-17 11:10 UTC naldodj (Release v0.2.0: Hardening Fiscal MATXFIS/FISA170, Relatorio Consolidado & Gerador em Lote DBStudio)
   Release fw.webex.tax.studio-v0.2.0 (Dependencia minima: FWWebEx >= fw.webex-v2026.12.17-22.1.1.8.1)
 
   - Hardening Fiscal MATXFIS / FISA170 (100% Read-Only Dry-Run):
@@ -31,7 +59,7 @@
       ! Fixed formato de dados do FWWebEx.Report (rows como arrays posicionais Array<Array>, summary[] e metadados de cabecalho)
       ! Fixed openCompareReport(), downloadEvidenceZip() e pushCenterMessage()
 
-  - Gerador Dinamico & Analise em Lote Profissional (Padrao TaxStudio):
+  - Gerador Dinamico & Analise em Lote Profissional (Padrao DBStudio):
     * Rewritten src/fw.webex.tax.studio/engine/fw.webex.tax.studio.scenario.tlpp + include/fw.webex.tax.studio.th +
       dispatcher.tlpp + app.tlpp + model.tlpp + controller.tlpp + view.tlpp + fw.webex.tax.studio.js:
       + 4 sub-abas: (1) Por Regra F2B (com amostra Match + No-Match BOTH, F21_UFDEST, F22_TPPART, F2B_ALTERA/F2B_VIGFIM),

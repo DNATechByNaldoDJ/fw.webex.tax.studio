@@ -568,3 +568,123 @@ test("[BATCH][DBSTUDIO] Gerador em lote profissional (SB1/CSV, Clone NF SD1/SD2,
     assert.ok(cfg.sections[3].title.includes("Auditoria de Cobertura F2B"), "Titulo da secao de auditoria no relatorio");
     assert.ok(Array.isArray(cfg.sections[3].rows[0]) && cfg.sections[3].rows[0][0] === "TR0001", "Linhas da auditoria devem ser arrays posicionais");
 });
+
+test("[DYNAMIC][V0.3.0] Gerador Dinamico auto-suficiente: bloqueio contextual, modo Manual x Dinamico, barra resolvida e contratos TL++", () => {
+    const defStates = taxStudio.resolveDynamicFieldStates({});
+    assert.equal(defStates.partDisabled, true, "Participante manual deve iniciar desabilitado no modo MATCH");
+    assert.equal(defStates.prodDisabled, true, "Produto manual deve iniciar desabilitado no modo BOTH");
+    assert.equal(defStates.cfopDisabled, true, "CFOP manual deve iniciar desabilitado no modo MATCH");
+    assert.equal(defStates.ufDisabled, true, "UF manual deve iniciar desabilitado no modo MATCH");
+    assert.equal(defStates.dateDisabled, true, "Data manual deve iniciar desabilitada no modo IN");
+    assert.equal(defStates.sb1PartDisabled, true, "Participante SB1 deve iniciar desabilitado no modo AUTO");
+
+    const noMatchStates = taxStudio.resolveDynamicFieldStates({
+        partMode: "NOMATCH", prodMode: "UNLINKED", cfopMode: "NOMATCH", ufMode: "NOMATCH", vigMode: "OUT", sb1PartMode: "AUTO"
+    });
+    assert.equal(noMatchStates.partDisabled, true, "NOMATCH mantem input manual de Participante bloqueado");
+    assert.equal(noMatchStates.prodDisabled, true, "UNLINKED mantem input manual de Produto bloqueado");
+    assert.equal(noMatchStates.cfopDisabled, true, "NOMATCH mantem input manual de CFOP bloqueado");
+    assert.equal(noMatchStates.ufDisabled, true, "NOMATCH mantem input manual de UF bloqueado");
+    assert.equal(noMatchStates.dateDisabled, true, "OUT mantem input manual de Data bloqueado");
+
+    const manualStates = taxStudio.resolveDynamicFieldStates({
+        partMode: "MANUAL", prodMode: "MANUAL", cfopMode: "MANUAL", ufMode: "MANUAL", vigMode: "MANUAL", sb1PartMode: "MANUAL"
+    });
+    assert.equal(manualStates.partDisabled, false);
+    assert.equal(manualStates.prodDisabled, false);
+    assert.equal(manualStates.cfopDisabled, false);
+    assert.equal(manualStates.ufDisabled, false);
+    assert.equal(manualStates.dateDisabled, false);
+    assert.equal(manualStates.sb1PartDisabled, false);
+
+    const barHtml = taxStudio.renderResolvedScenarioBarHtml({
+        source: "RULE_F2B",
+        ruleCode: "TR0001<script>x</script>",
+        operationType: "E",
+        docType: "N",
+        referenceDate: "20261217",
+        vigMode: "IN",
+        participant: "DF0001/01",
+        participantMode: "MATCH",
+        uf: "DF",
+        cfop: "1102",
+        itemCount: 6
+    });
+    assert.ok(barHtml.includes("TR0001") && !barHtml.includes("<script>"), "Barra resolvida deve escapar XSS");
+    assert.ok(barHtml.includes("Entrada (E) / Doc N") && barHtml.includes("DF0001/01 [MATCH]") && barHtml.includes("1102"), "Barra resolvida deve exibir contexto completo");
+
+    const scnSrc = fs.readFileSync(path.join(rootDir, "src/fw.webex.tax.studio/engine/fw.webex.tax.studio.scenario.tlpp"), "utf8");
+    const dispSrc = fs.readFileSync(path.join(rootDir, "src/fw.webex.tax.studio/core/fw.webex.tax.studio.dispatcher.tlpp"), "utf8");
+    const viewSrc = fs.readFileSync(path.join(rootDir, "src/fw.webex.tax.studio/mvc/view/fw.webex.tax.studio.view.tlpp"), "utf8");
+    const jsSrc = fs.readFileSync(path.join(rootDir, "src/resource/js/fw.webex.tax.studio.js"), "utf8");
+
+    assert.ok(scnSrc.includes("InferRuleOperation") && scnSrc.includes("FindNonRuleUF") && scnSrc.includes("FindParticipantByMode") && scnSrc.includes("FindNonRuleCFOP"), "scenario.tlpp deve suportar inferencia AUTO e modos MATCH/NOMATCH/MANUAL por dimensao");
+    assert.ok(scnSrc.includes('jRes["resolved"]') && scnSrc.includes('"BATCH_SB1"') && scnSrc.includes('"CLONE_NF"'), "scenario.tlpp deve retornar resumo resolvido em todos os fluxos");
+    assert.ok(dispSrc.includes('BuildFromRule(jParams["ruleCode"], jParams["productMode"], jParams["customProduct"], jParams["operationType"], jParams["docType"], nMaxItm, jParams)'), "dispatcher.tlpp deve repassar jParams como jOptions");
+    assert.ok(viewSrc.includes("taxstudio-mode-manual") && viewSrc.includes("taxstudio-dyn-lock-badge") && viewSrc.includes("taxstudio-btn-transfer-manual"), "View deve incluir seletor Manual x Dinamico e Transferir para Manual");
+    assert.ok(viewSrc.includes("tax-dyn-partmode") && viewSrc.includes("tax-dyn-cfopmode") && viewSrc.includes("tax-dyn-ufmode") && viewSrc.includes("tax-dyn-vigmode"), "View deve oferecer escopo por dimensao na aba Regra F2B");
+    assert.ok(viewSrc.includes("tax-dyn-sb1-op") && viewSrc.includes("tax-dyn-sb1-partmode") && viewSrc.includes("tax-dyn-sb1-part"), "View deve tornar Lote SB1 100% auto-suficiente");
+    assert.equal(jsSrc.includes("Informe o Cliente / Fornecedor no Cabecalho antes de simular o lote."), false, "Lote SB1 nao pode mais depender do cabecalho manual");
+    assert.ok(jsSrc.includes("setManualFormLocked") && jsSrc.includes("applySimInputMode") && jsSrc.includes("syncDynamicFieldLocks"), "JS deve travar formulario manual no modo dinamico e aplicar bloqueio contextual");
+});
+
+test("[GUARDRAIL][TLPP] Integridade class/endclass, zero local fora de metodo e zero metodos duplicados", () => {
+    const tlppFiles = listFiles(path.join(rootDir, "src/fw.webex.tax.studio"), [".tlpp"]);
+    for (const file of tlppFiles) {
+        const lines = fs.readFileSync(file, "utf8").split(/\r?\n/);
+        let inClass = false;
+        let classCount = 0;
+        let endClassCount = 0;
+        const implMethods = new Set();
+        lines.forEach((line, idx) => {
+            const trimmed = line.trim();
+            if (/^class\s+\w+/i.test(trimmed)) {
+                inClass = true;
+                classCount += 1;
+            } else if (/^endclass\b/i.test(trimmed)) {
+                inClass = false;
+                endClassCount += 1;
+            } else if (inClass) {
+                assert.equal(/^local\s+/i.test(trimmed), false, `Declaracao local indevida dentro de class..endclass em ${path.relative(rootDir, file)}:${idx + 1}`);
+            } else {
+                const m = trimmed.match(/^(?:static\s+)?method\s+(\w+)\s*\(/i);
+                if (m) {
+                    const key = m[1].toLowerCase();
+                    assert.equal(implMethods.has(key), false, `Metodo duplicado '${m[1]}' em ${path.relative(rootDir, file)}:${idx + 1}`);
+                    implMethods.add(key);
+                }
+            }
+        });
+        assert.equal(classCount, endClassCount, `Desbalanceamento class/endclass em ${path.relative(rootDir, file)}`);
+    }
+});
+
+test("[GUARDRAIL][F3] Todos os botoes data-fwwebex-lookup-btn na View possuem data-fwwebex-lookup-target valido", () => {
+    const viewSrc = fs.readFileSync(path.join(rootDir, "src/fw.webex.tax.studio/mvc/view/fw.webex.tax.studio.view.tlpp"), "utf8");
+    const fixedIds = new Set([...viewSrc.matchAll(/SetFixedID\("([^"]+)"\)/g)].map((m) => m[1]));
+    const btnBlocks = viewSrc.split("WITH WEBEXOBJECT CLASS WebExButton");
+    let checked = 0;
+    for (let i = 1; i < btnBlocks.length; i++) {
+        const block = btnBlocks[i].split("END WEBEXOBJECT")[0];
+        if (block.includes("data-fwwebex-lookup-btn")) {
+            checked += 1;
+            const mTarget = block.match(/SetAttr\("data-fwwebex-lookup-target",\s*"([^"]+)"\)/);
+            assert.ok(mTarget && mTarget[1], `Botao F3 #${checked} sem data-fwwebex-lookup-target na View.`);
+            assert.equal(fixedIds.has(mTarget[1]), true, `Target F3 '${mTarget[1]}' nao corresponde a nenhum SetFixedID na View.`);
+        }
+    }
+    assert.ok(checked >= 5, `Esperado ao menos 5 botoes F3 no Gerador Dinamico, encontrado ${checked}.`);
+
+    const scenSrc = fs.readFileSync(path.join(rootDir, "src/fw.webex.tax.studio/engine/fw.webex.tax.studio.scenario.tlpp"), "utf8");
+    const findMatchBlock = scenSrc.split("\nmethod FindMatchingParticipant(")[1].split("\nmethod FindRuleProducts(")[0];
+    assert.ok(findMatchBlock.includes("A2_MSBLQL") && findMatchBlock.includes("A1_MSBLQL"), "FindMatchingParticipant deve ignorar registros bloqueados (A2_MSBLQL/A1_MSBLQL).");
+});
+
+test("[GUARDRAIL][DYNAMIC-SIM] dryrun suprime Help() modal (lMsHelpAuto) e JS preserva browse-refresh no modo dinamico", () => {
+    const drySrc = fs.readFileSync(path.join(rootDir, "src/fw.webex.tax.studio/engine/fw.webex.tax.studio.dryrun.tlpp"), "utf8");
+    assert.ok(drySrc.includes("private lMsHelpAuto"), "dryrun.tlpp deve declarar private lMsHelpAuto := .T. para nao travar TWebChannel com Help() modal.");
+
+    const jsSrc = fs.readFileSync(path.join(rootDir, "src/resource/js/fw.webex.tax.studio.js"), "utf8");
+    assert.ok(jsSrc.includes("isReadOnlyNavControl"), "setManualFormLocked deve preservar controles de navegacao/refresh do grid.");
+    assert.ok(jsSrc.includes("data-fwwebex-browse-refresh"), "setManualFormLocked nao pode desabilitar data-fwwebex-browse-refresh.");
+});

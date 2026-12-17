@@ -594,6 +594,59 @@
         return [];
     }
 
+    function resolveDynamicFieldStates(cfg) {
+        var c = cfg || {};
+        var partMode = String(c.partMode || "MATCH").toUpperCase();
+        var prodMode = String(c.prodMode || "BOTH").toUpperCase();
+        var cfopMode = String(c.cfopMode || "MATCH").toUpperCase();
+        var ufMode = String(c.ufMode || "MATCH").toUpperCase();
+        var vigMode = String(c.vigMode || "IN").toUpperCase();
+        var sb1PartMode = String(c.sb1PartMode || "AUTO").toUpperCase();
+        return {
+            partDisabled: partMode !== "MANUAL",
+            prodDisabled: prodMode !== "MANUAL",
+            cfopDisabled: cfopMode !== "MANUAL",
+            ufDisabled: ufMode !== "MANUAL",
+            dateDisabled: vigMode !== "MANUAL",
+            sb1PartDisabled: sb1PartMode !== "MANUAL"
+        };
+    }
+
+    function renderResolvedScenarioBarHtml(resolved) {
+        var safe = getSafe();
+        var r = resolved || {};
+        var chips = [];
+        var srcLbl = r.source === "BATCH_SB1" ? "Lote SB1" : (r.source === "CLONE_NF" ? "Clone NF" : "Regra F2B");
+        if (r.ruleCode) {
+            chips.push('<span class="taxstudio-dyn-chip"><strong>' + safe.escHtml(srcLbl) + ':</strong> ' + safe.escHtml(r.ruleCode) + '</span>');
+        } else {
+            chips.push('<span class="taxstudio-dyn-chip"><strong>Origem:</strong> ' + safe.escHtml(srcLbl) + '</span>');
+        }
+        if (r.operationType) {
+            var opTxt = r.operationType === "S" ? "Saida (S)" : "Entrada (E)";
+            var docTxt = r.docType ? " / Doc " + r.docType : "";
+            chips.push('<span class="taxstudio-dyn-chip"><strong>Op:</strong> ' + safe.escHtml(opTxt + docTxt) + '</span>');
+        }
+        if (r.referenceDate) {
+            var vigTxt = r.vigMode ? " (" + r.vigMode + ")" : "";
+            chips.push('<span class="taxstudio-dyn-chip"><strong>Ref:</strong> ' + safe.escHtml(r.referenceDate + vigTxt) + '</span>');
+        }
+        if (r.participant) {
+            var pmTxt = r.participantMode ? " [" + r.participantMode + "]" : "";
+            chips.push('<span class="taxstudio-dyn-chip"><strong>Part:</strong> ' + safe.escHtml(r.participant + pmTxt) + '</span>');
+        }
+        if (r.uf) {
+            chips.push('<span class="taxstudio-dyn-chip"><strong>UF:</strong> ' + safe.escHtml(r.uf) + '</span>');
+        }
+        if (r.cfop) {
+            chips.push('<span class="taxstudio-dyn-chip"><strong>CFOP:</strong> ' + safe.escHtml(r.cfop) + '</span>');
+        }
+        if (r.itemCount !== undefined && r.itemCount !== null) {
+            chips.push('<span class="taxstudio-dyn-chip"><strong>Itens:</strong> ' + safe.escHtml(String(r.itemCount)) + '</span>');
+        }
+        return chips.join("");
+    }
+
     function renderAuditBatchHtml(auditData) {
         var safe = getSafe();
         var data = auditData || {};
@@ -1875,13 +1928,89 @@
         }, 120);
     }
 
-    function bindDynamicScenarioGenerator(doc, client) {
+    function bindDynamicScenarioGenerator(doc, root, client) {
+        var btnManual = doc.getElementById("taxstudio-mode-manual");
         var btnToggle = doc.getElementById("taxstudio-btn-toggle-dyn");
+        var lockBadge = doc.getElementById("taxstudio-dyn-lock-badge");
         var drawer = doc.getElementById("taxstudio-dyn-drawer");
+        var resolvedBar = doc.getElementById("taxstudio-dyn-resolved-bar");
+        var resolvedSummary = doc.getElementById("taxstudio-dyn-resolved-summary");
+        var btnTransfer = doc.getElementById("taxstudio-btn-transfer-manual");
+
+        function isReadOnlyNavControl(el) {
+            if (!el) { return false; }
+            if (el.closest && el.closest("#taxstudio-sim-subbar")) { return true; }
+            if (el.classList && (el.classList.contains("taxstudio-sim-subtab") || el.classList.contains("taxstudio-sim-mode-btn") || el.classList.contains("page-link"))) { return true; }
+            if (el.hasAttribute && (
+                el.hasAttribute("data-fwwebex-browse-refresh") ||
+                el.hasAttribute("data-fwwebex-browse-page") ||
+                el.hasAttribute("data-fwwebex-browse-export") ||
+                el.hasAttribute("data-fwwebex-browse-search") ||
+                el.hasAttribute("data-fwwebex-browse-pagesize") ||
+                el.hasAttribute("data-fwwebex-fv-search") ||
+                el.hasAttribute("data-fwwebex-collapse")
+            )) {
+                return true;
+            }
+            if (el.closest && (el.closest(".pagination") || el.closest(".dropdown"))) { return true; }
+            return false;
+        }
+
+        function setManualFormLocked(locked) {
+            var fvRoot = doc.getElementById("fv_taxstudio_sim");
+            if (!fvRoot) { return; }
+            var controls = fvRoot.querySelectorAll("input, select, textarea, button");
+            controls.forEach(function (el) {
+                if (isReadOnlyNavControl(el)) { return; }
+                if (locked) {
+                    if (!el.disabled) {
+                        el.disabled = true;
+                        el.setAttribute("data-taxstudio-dyn-locked", "1");
+                    }
+                } else {
+                    if (el.getAttribute("data-taxstudio-dyn-locked") === "1") {
+                        el.disabled = false;
+                        el.removeAttribute("data-taxstudio-dyn-locked");
+                    }
+                }
+            });
+        }
+
+        function applySimInputMode(mode) {
+            var isDyn = String(mode || "manual").toLowerCase() === "dynamic";
+            if (root) {
+                root.classList.toggle("taxstudio-mode-dynamic", isDyn);
+            }
+            if (drawer) {
+                drawer.classList.toggle("d-none", !isDyn);
+            }
+            if (lockBadge) {
+                lockBadge.classList.toggle("d-none", !isDyn);
+            }
+            if (btnManual) {
+                btnManual.classList.toggle("active", !isDyn);
+            }
+            if (btnToggle) {
+                btnToggle.classList.toggle("active", isDyn);
+            }
+            setManualFormLocked(isDyn);
+        }
+
+        if (btnManual) {
+            btnManual.addEventListener("click", function () {
+                applySimInputMode("manual");
+            });
+        }
         if (btnToggle && drawer) {
             btnToggle.addEventListener("click", function () {
-                var hidden = drawer.classList.toggle("d-none");
-                btnToggle.classList.toggle("active", !hidden);
+                var willBeDyn = drawer.classList.contains("d-none");
+                applySimInputMode(willBeDyn ? "dynamic" : "manual");
+            });
+        }
+        if (btnTransfer) {
+            btnTransfer.addEventListener("click", function () {
+                applySimInputMode("manual");
+                client.pushCenterMessage("info", "Cenario transferido para o modo Manual. Edite os campos e clique em Confirmar para simular.", false);
             });
         }
 
@@ -1904,18 +2033,150 @@
             });
         });
 
-        function setFv(field, val) {
+        function syncLookupPair(inpId, btnId, opVal, docTypeVal) {
+            var effOp = (opVal === "S" || opVal === "E") ? opVal : "E";
+            var src = resolveParticipantSource(effOp, docTypeVal || "N");
+            var inp = doc.getElementById(inpId);
+            var btn = doc.getElementById(btnId);
+            if (inp) { inp.setAttribute("data-fwwebex-lookup", src.lookupCode); }
+            if (btn) { btn.setAttribute("data-fwwebex-lookup-btn", src.lookupCode); }
+        }
+
+        function syncDynamicFieldLocks() {
+            var partModeEl = doc.getElementById("tax-dyn-partmode");
+            var prodModeEl = doc.getElementById("tax-dyn-prodmode");
+            var cfopModeEl = doc.getElementById("tax-dyn-cfopmode");
+            var ufModeEl = doc.getElementById("tax-dyn-ufmode");
+            var vigModeEl = doc.getElementById("tax-dyn-vigmode");
+            var sb1PartModeEl = doc.getElementById("tax-dyn-sb1-partmode");
+
+            var states = resolveDynamicFieldStates({
+                partMode: partModeEl ? partModeEl.value : "MATCH",
+                prodMode: prodModeEl ? prodModeEl.value : "BOTH",
+                cfopMode: cfopModeEl ? cfopModeEl.value : "MATCH",
+                ufMode: ufModeEl ? ufModeEl.value : "MATCH",
+                vigMode: vigModeEl ? vigModeEl.value : "IN",
+                sb1PartMode: sb1PartModeEl ? sb1PartModeEl.value : "AUTO"
+            });
+
+            var partInp = doc.getElementById("tax-dyn-part");
+            var partBtn = doc.getElementById("tax-dyn-part-f3");
+            if (partInp) {
+                partInp.disabled = states.partDisabled;
+                partInp.placeholder = states.partDisabled ? "Automatico pela regra F22" : "Selecione via F3";
+            }
+            if (partBtn) { partBtn.disabled = states.partDisabled; }
+
+            var prodInp = doc.getElementById("tax-dyn-prod");
+            var prodBtn = doc.getElementById("tax-dyn-prod-f3");
+            if (prodInp) {
+                prodInp.disabled = states.prodDisabled;
+                prodInp.placeholder = states.prodDisabled ? "Automatico pela regra F24" : "Selecione via F3";
+            }
+            if (prodBtn) { prodBtn.disabled = states.prodDisabled; }
+
+            var cfopInp = doc.getElementById("tax-dyn-cfop");
+            if (cfopInp) {
+                cfopInp.disabled = states.cfopDisabled;
+                cfopInp.placeholder = states.cfopDisabled ? "Automatico pela regra F23" : "Ex: 5102";
+            }
+
+            var ufInp = doc.getElementById("tax-dyn-uf");
+            if (ufInp) {
+                ufInp.disabled = states.ufDisabled;
+                ufInp.placeholder = states.ufDisabled ? "Automatico pela regra F21" : "Ex: SP";
+            }
+
+            var dateInp = doc.getElementById("tax-dyn-rule-date");
+            if (dateInp) { dateInp.disabled = states.dateDisabled; }
+
+            var sb1PartInp = doc.getElementById("tax-dyn-sb1-part");
+            var sb1PartBtn = doc.getElementById("tax-dyn-sb1-part-f3");
+            if (sb1PartInp) {
+                sb1PartInp.disabled = states.sb1PartDisabled;
+                sb1PartInp.placeholder = states.sb1PartDisabled ? "Automatico (1o ativo)" : "Selecione via F3";
+            }
+            if (sb1PartBtn) { sb1PartBtn.disabled = states.sb1PartDisabled; }
+
+            var ruleOp = doc.getElementById("tax-dyn-rule-op");
+            var ruleDt = doc.getElementById("tax-dyn-rule-doctype");
+            syncLookupPair("tax-dyn-part", "tax-dyn-part-f3", ruleOp ? ruleOp.value : "E", ruleDt ? ruleDt.value : "N");
+
+            var sb1Op = doc.getElementById("tax-dyn-sb1-op");
+            var sb1Dt = doc.getElementById("tax-dyn-sb1-doctype");
+            syncLookupPair("tax-dyn-sb1-part", "tax-dyn-sb1-part-f3", sb1Op ? sb1Op.value : "E", sb1Dt ? sb1Dt.value : "N");
+        }
+
+        [
+            "tax-dyn-partmode", "tax-dyn-prodmode", "tax-dyn-cfopmode",
+            "tax-dyn-ufmode", "tax-dyn-vigmode", "tax-dyn-rule-op",
+            "tax-dyn-rule-doctype", "tax-dyn-sb1-partmode",
+            "tax-dyn-sb1-op", "tax-dyn-sb1-doctype"
+        ].forEach(function (id) {
+            var el = doc.getElementById(id);
+            if (el) { el.addEventListener("change", syncDynamicFieldLocks); }
+        });
+        syncDynamicFieldLocks();
+
+        function showResolvedBar(resolved) {
+            if (!resolvedBar || !resolvedSummary || !resolved) { return; }
+            resolvedSummary.innerHTML = renderResolvedScenarioBarHtml(resolved);
+            resolvedBar.classList.remove("d-none");
+        }
+
+        function toIsoDate(yyyymmdd) {
+            var s = String(yyyymmdd || "").replace(/[^0-9]/g, "");
+            if (s.length === 8) {
+                return s.slice(0, 4) + "-" + s.slice(4, 6) + "-" + s.slice(6, 8);
+            }
+            return String(yyyymmdd || "");
+        }
+
+        function setFv(field, val, fireChange) {
             var el = doc.querySelector('[data-fwwebex-fv-field="' + field + '"]');
             if (el && val !== undefined && val !== null) {
                 el.value = String(val);
-                el.dispatchEvent(new Event("change", { bubbles: true }));
+                if (fireChange) {
+                    el.dispatchEvent(new Event("change", { bubbles: true }));
+                }
+            }
+        }
+
+        function mirrorHeaderToFormView(d) {
+            if (!d) { return; }
+            if (d.operationType) { setFv("T_OPTYPE", d.operationType, false); }
+            if (d.docType) { setFv("T_TIPONF", d.docType, false); }
+            if (d.referenceDate) { setFv("T_DATA", toIsoDate(d.referenceDate), false); }
+            if (d.participantCode !== undefined) { setFv("T_PART", d.participantCode, false); }
+            if (d.participantStore !== undefined) { setFv("T_LOJA", d.participantStore, false); }
+            if (d.participantType !== undefined) { setFv("T_TIPOCLI", d.participantType, false); }
+            if (d.participantName !== undefined) { setFv("T_PARTNOM", d.participantName, false); }
+            if (d.suggestedState !== undefined) { setFv("T_UFOVER", d.suggestedState || "", false); }
+            var partInp = doc.querySelector('[data-fwwebex-fv-field="T_PART"]');
+            if (partInp && d.operationType) {
+                var src = resolveParticipantSource(d.operationType, d.docType || "N");
+                partInp.setAttribute("data-fwwebex-lookup", src.lookupCode);
+                var grp = partInp.closest ? partInp.closest(".input-group") : null;
+                var f3Btn = grp ? grp.querySelector("[data-fwwebex-lookup-btn]") : null;
+                if (f3Btn) { f3Btn.setAttribute("data-fwwebex-lookup-btn", src.lookupCode); }
+            }
+            if (root && root.classList.contains("taxstudio-mode-dynamic")) {
+                setManualFormLocked(true);
             }
         }
 
         function refreshItemsGridUi() {
             var refreshBtn = doc.querySelector("#taxstudio-playground-panel [data-fwwebex-browse-refresh]");
             if (refreshBtn && typeof refreshBtn.click === "function") {
+                if (refreshBtn.disabled) { refreshBtn.disabled = false; }
                 refreshBtn.click();
+                if (root && root.classList.contains("taxstudio-mode-dynamic")) {
+                    setTimeout(function () {
+                        if (root && root.classList.contains("taxstudio-mode-dynamic")) {
+                            setManualFormLocked(true);
+                        }
+                    }, 400);
+                }
             }
         }
 
@@ -1940,26 +2201,58 @@
             };
         }
 
-        // Tab 1: Por Regra F2B (LINKED / UNLINKED / BOTH)
+        // Tab 1: Por Regra F2B (100% auto-suficiente com escopo por dimensao)
         var btnSeedRule = doc.getElementById("taxstudio-btn-seed-rule");
         if (btnSeedRule) {
             btnSeedRule.addEventListener("click", function () {
                 var ruleInp = doc.getElementById("tax-dyn-rule");
-                var modeSel = doc.getElementById("tax-dyn-prodmode");
+                var opSel = doc.getElementById("tax-dyn-rule-op");
+                var dtSel = doc.getElementById("tax-dyn-rule-doctype");
+                var vigSel = doc.getElementById("tax-dyn-vigmode");
+                var dateInp = doc.getElementById("tax-dyn-rule-date");
+                var partModeSel = doc.getElementById("tax-dyn-partmode");
+                var partInp = doc.getElementById("tax-dyn-part");
+                var prodModeSel = doc.getElementById("tax-dyn-prodmode");
                 var prodInp = doc.getElementById("tax-dyn-prod");
-                var hdr = readHeaderContext();
+                var cfopModeSel = doc.getElementById("tax-dyn-cfopmode");
+                var cfopInp = doc.getElementById("tax-dyn-cfop");
+                var ufModeSel = doc.getElementById("tax-dyn-ufmode");
+                var ufInp = doc.getElementById("tax-dyn-uf");
+                var limSel = doc.getElementById("tax-dyn-rule-limit");
+
                 var ruleCode = ruleInp ? String(ruleInp.value || "").trim().toUpperCase() : "";
                 if (!ruleCode) {
                     client.pushCenterMessage("warning", "Informe ou selecione (F3) uma Regra F2B.", false);
                     return;
                 }
+                var partMode = partModeSel ? partModeSel.value : "MATCH";
+                var prodMode = prodModeSel ? prodModeSel.value : "BOTH";
+                var customPart = partInp ? String(partInp.value || "").trim() : "";
+                var customProd = prodInp ? String(prodInp.value || "").trim() : "";
+                if (partMode === "MANUAL" && !customPart) {
+                    client.pushCenterMessage("warning", "Selecione (F3) o Participante ou mude o escopo Participante para Conforme/Fora da Regra.", false);
+                    return;
+                }
+                if (prodMode === "MANUAL" && !customProd) {
+                    client.pushCenterMessage("warning", "Selecione (F3) o Produto ou mude o escopo Produto para Automatico pela Regra.", false);
+                    return;
+                }
+
                 client.send("seed", {
                     ruleCode: ruleCode,
-                    productMode: modeSel ? modeSel.value : "BOTH",
-                    customProduct: prodInp ? String(prodInp.value || "").trim() : "",
-                    operationType: hdr.operationType,
-                    docType: hdr.docType,
-                    maxItems: 6
+                    operationType: opSel ? opSel.value : "AUTO",
+                    docType: dtSel ? dtSel.value : "N",
+                    vigMode: vigSel ? vigSel.value : "IN",
+                    referenceDate: dateInp ? String(dateInp.value || "").trim() : "",
+                    participantMode: partMode,
+                    customParticipant: customPart,
+                    productMode: prodMode,
+                    customProduct: customProd,
+                    cfopMode: cfopModeSel ? cfopModeSel.value : "MATCH",
+                    customCfop: cfopInp ? String(cfopInp.value || "").trim() : "",
+                    ufMode: ufModeSel ? ufModeSel.value : "MATCH",
+                    customUf: ufInp ? String(ufInp.value || "").trim().toUpperCase() : "",
+                    maxItems: limSel ? Number(limSel.value || 6) : 6
                 }).then(function (env) {
                     if (!env || !env.ok || !env.data || !env.data.ok) {
                         var msg = (env && env.data && env.data.message) || (env && env.error && env.error.message) || "Nao foi possivel montar o cenario pela regra.";
@@ -1967,16 +2260,8 @@
                         return;
                     }
                     var d = env.data;
-                    setFv("T_OPTYPE", d.operationType);
-                    setFv("T_TIPONF", d.docType);
-                    setFv("T_PART", d.participantCode);
-                    setFv("T_LOJA", d.participantStore);
-                    setFv("T_TIPOCLI", d.participantType);
-                    setFv("T_PARTNOM", d.participantName);
-                    if (d.suggestedState) {
-                        setFv("T_UFOVER", d.suggestedState);
-                    }
-                    refreshItemsGridUi();
+                    mirrorHeaderToFormView(d);
+                    showResolvedBar(d.resolved);
                     client.pushCenterMessage("info", d.message, false);
                     var curHdr = readHeaderContext();
                     client.simulate({
@@ -1987,24 +2272,26 @@
                         participantCode: d.participantCode,
                         participantStore: d.participantStore,
                         overrides: {
-                            state: d.suggestedState || curHdr.stateOverride,
-                            ncm: curHdr.ncmOverride
+                            state: d.suggestedState || "",
+                            ncm: ""
                         },
                         items: d.items || []
+                    }).then(function () {
+                        refreshItemsGridUi();
                     });
                 });
             });
         }
 
-        // Tab 2: Lote Cadastro (SB1) / CSV
+        // Tab 2: Lote Cadastro (SB1) / CSV (100% auto-suficiente, sem depender do cabecalho manual)
         var btnBatch = doc.getElementById("taxstudio-btn-load-batch");
         if (btnBatch) {
             btnBatch.addEventListener("click", function () {
-                var hdr = readHeaderContext();
-                if (!hdr.participantCode) {
-                    client.pushCenterMessage("warning", "Informe o Cliente / Fornecedor no Cabecalho antes de simular o lote.", false);
-                    return;
-                }
+                var opSel = doc.getElementById("tax-dyn-sb1-op");
+                var dtSel = doc.getElementById("tax-dyn-sb1-doctype");
+                var dateInp = doc.getElementById("tax-dyn-sb1-date");
+                var partModeSel = doc.getElementById("tax-dyn-sb1-partmode");
+                var partInp = doc.getElementById("tax-dyn-sb1-part");
                 var ncmInp = doc.getElementById("tax-dyn-sb1-ncm");
                 var grpInp = doc.getElementById("tax-dyn-sb1-group");
                 var typInp = doc.getElementById("tax-dyn-sb1-type");
@@ -2013,9 +2300,21 @@
                 var prodsInp = doc.getElementById("tax-dyn-batch-prods");
                 var tesInp = doc.getElementById("tax-dyn-batch-tes");
                 var cfopInp = doc.getElementById("tax-dyn-batch-cfop");
+
+                var partMode = partModeSel ? partModeSel.value : "AUTO";
+                var partCode = partInp ? String(partInp.value || "").trim() : "";
+                if (partMode === "MANUAL" && !partCode) {
+                    client.pushCenterMessage("warning", "Selecione (F3) o Participante ou deixe o modo em Automatico.", false);
+                    return;
+                }
+
                 client.send(ACT_BATCH, {
                     mode: "sb1",
-                    operationType: hdr.operationType,
+                    operationType: opSel ? opSel.value : "E",
+                    docType: dtSel ? dtSel.value : "N",
+                    referenceDate: dateInp ? String(dateInp.value || "").trim() : "",
+                    participantMode: partMode,
+                    participantCode: partCode,
                     ncm: ncmInp ? String(ncmInp.value || "").trim() : "",
                     group: grpInp ? String(grpInp.value || "").trim().toUpperCase() : "",
                     type: typInp ? String(typInp.value || "").trim().toUpperCase() : "",
@@ -2031,20 +2330,24 @@
                         return;
                     }
                     var d = env.data;
-                    refreshItemsGridUi();
+                    mirrorHeaderToFormView(d);
+                    showResolvedBar(d.resolved);
                     client.pushCenterMessage("info", d.message, false);
+                    var curHdr = readHeaderContext();
                     client.simulate({
-                        branch: hdr.branch,
-                        operationType: hdr.operationType,
-                        docType: hdr.docType,
-                        referenceDate: hdr.referenceDate,
-                        participantCode: hdr.participantCode,
-                        participantStore: hdr.participantStore,
+                        branch: curHdr.branch,
+                        operationType: d.operationType,
+                        docType: d.docType,
+                        referenceDate: d.referenceDate,
+                        participantCode: d.participantCode,
+                        participantStore: d.participantStore,
                         overrides: {
-                            state: hdr.stateOverride,
-                            ncm: hdr.ncmOverride
+                            state: d.suggestedState || "",
+                            ncm: ""
                         },
                         items: d.items || []
+                    }).then(function () {
+                        refreshItemsGridUi();
                     });
                 });
             });
@@ -2074,13 +2377,8 @@
                         return;
                     }
                     var d = env.data;
-                    setFv("T_OPTYPE", d.operationType);
-                    setFv("T_TIPONF", d.docType);
-                    setFv("T_PART", d.participantCode);
-                    setFv("T_LOJA", d.participantStore);
-                    setFv("T_TIPOCLI", d.participantType);
-                    setFv("T_PARTNOM", d.participantName);
-                    refreshItemsGridUi();
+                    mirrorHeaderToFormView(d);
+                    showResolvedBar(d.resolved);
                     client.pushCenterMessage("info", d.message, false);
                     var curHdr = readHeaderContext();
                     client.simulate({
@@ -2091,10 +2389,12 @@
                         participantCode: d.participantCode,
                         participantStore: d.participantStore,
                         overrides: {
-                            state: curHdr.stateOverride,
-                            ncm: curHdr.ncmOverride
+                            state: "",
+                            ncm: ""
                         },
                         items: d.items || []
+                    }).then(function () {
+                        refreshItemsGridUi();
                     });
                 });
             });
@@ -2151,7 +2451,7 @@
 
         bindTabs(doc);
         bindSimulationSubTabs(doc, root);
-        bindDynamicScenarioGenerator(doc, client);
+        bindDynamicScenarioGenerator(doc, root, client);
 
         var btnToggleBr = doc.getElementById("taxstudio-btn-toggle-branches");
         if (btnToggleBr) {
@@ -2354,6 +2654,8 @@
         renderMemoryModalHtml: renderMemoryModalHtml,
         buildMemoryMarkdown: buildMemoryMarkdown,
         renderAuditBatchHtml: renderAuditBatchHtml,
+        resolveDynamicFieldStates: resolveDynamicFieldStates,
+        renderResolvedScenarioBarHtml: renderResolvedScenarioBarHtml,
         buildSimulationReportConfig: buildSimulationReportConfig,
         buildEvidencePackageFiles: buildEvidencePackageFiles,
         createClient: createClient,

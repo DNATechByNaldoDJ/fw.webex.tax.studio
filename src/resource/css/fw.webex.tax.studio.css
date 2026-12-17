@@ -379,3 +379,37 @@
     line-height: 1;
     padding: 0.25rem 0.45rem;
 }
+
+/* Modo Dinamico: formulario manual como espelho somente leitura */
+.taxstudio-input:disabled,
+.taxstudio-f3-btn:disabled {
+    opacity: 0.52;
+    cursor: not-allowed;
+}
+
+.taxstudio-mode-dynamic .taxstudio-sim-header-btns {
+    display: none !important;
+}
+
+.taxstudio-mode-dynamic #fv_taxstudio_sim .taxstudio-header-group,
+.taxstudio-mode-dynamic #fv_taxstudio_sim .taxstudio-items-section {
+    opacity: 0.82;
+    border-style: dashed;
+}
+
+.taxstudio-dyn-resolved-bar {
+    background-color: color-mix(in srgb, var(--taxstudio-accent) 8%, transparent);
+    border-top: 1px solid var(--taxstudio-border);
+}
+
+.taxstudio-dyn-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    padding: 0.15rem 0.45rem;
+    border-radius: 0.25rem;
+    font-size: 0.76rem;
+    background-color: color-mix(in srgb, var(--taxstudio-accent) 16%, transparent);
+    border: 1px solid var(--taxstudio-border);
+    color: var(--taxstudio-text);
+}

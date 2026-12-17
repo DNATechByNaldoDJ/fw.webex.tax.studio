@@ -4,6 +4,25 @@ Todas as alterações relevantes neste projeto serão documentadas neste arquivo
 
 O formato segue a recomendação de [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/).
 
+## [0.3.0] - 2026-12-17
+
+### Adicionado
+- **Gerador Dinâmico Auto-Suficiente (`Manual` × `Gerador Dinâmico`)**:
+  - Alternância explícita de modo de entrada no Playground (**Manual** vs. **Gerador Dinâmico**), mantendo o formulário manual travado em modo somente leitura como espelho do cenário gerado, com badge de status e botão **Transferir para Manual**.
+  - **Aba 1 — Por Regra `F2B` (100% auto-suficiente)**: inferência automática de operação (`AUTO` via `F23`/`F22`), seletor de Tipo Doc (`N`/`D`/`B`), **Vigência** (`Dentro` / `Fora` / `Data Manual`) e seletores de escopo por dimensão (**Participante `F22`**, **Produto `F24`**, **CFOP `F23`** e **UF Destino `F21`**) nos modos `Conforme Regra (Match)`, `Fora da Regra (No-Match)` e `Manual (F3)`, desabilitando automaticamente os inputs manuais/F3 quando resolvidos pela regra.
+  - **Aba 2 — Lote `SB1` / CSV (100% auto-suficiente)**: cabeçalho próprio (`Operação E/S`, `Tipo Doc`, `Data Ref.` e `Participante Automático/Manual`), eliminando a exigência de preenchimento prévio no formulário manual.
+  - **Barra de Cenário Resolvido**: chips consolidados exibindo exatamente o que foi montado (Regra/Fonte, Operação/Doc, Data/Vigência, Participante + modo, UF, CFOP e total de itens).
+- **Novos Guardrails Automatizados (`tests/tax-studio-runtime.test.mjs`, 25/25 passando)**:
+  - `[DYNAMIC][V0.3.0]`: contrato de bloqueio contextual (`resolveDynamicFieldStates`), renderização da barra resolvida e contratos TL++.
+  - `[GUARDRAIL][TLPP]`: integridade `class`/`endclass`, zero `local` fora de método e zero métodos duplicados.
+  - `[GUARDRAIL][F3]`: validação de `data-fwwebex-lookup-target` em todos os botões F3 da View e filtro de bloqueados (`A1_MSBLQL`/`A2_MSBLQL`).
+  - `[GUARDRAIL][DYNAMIC-SIM]`: validação de `private lMsHelpAuto := .T.` no motor Dry-Run e preservação dos controles de navegação/refresh da grade de itens no Modo Dinâmico.
+
+### Corrigido
+- **Retorno dos botões F3 no Gerador Dinâmico (`fw.webex.tax.studio.view.tlpp`)**: adicionados atributos `data-fwwebex-lookup-target` nos 5 botões F3 (`tax-dyn-rule`, `tax-dyn-part`, `tax-dyn-prod`, `tax-dyn-sb1-part` e `tax-dyn-batch-tes`).
+- **Sincronização da Grade de Itens no Modo Dinâmico (`fw.webex.tax.studio.js`)**: `setManualFormLocked()` passou a preservar `[data-fwwebex-browse-refresh]`, paginação, busca e exportação, executando o refresh do grid em sequência após `client.simulate()` sem disputa concorrente na `TWebChannel`.
+- **Resiliência do Motor Dry-Run e Seleção de Participante/TES (`dryrun.tlpp` / `scenario.tlpp`)**: adicionados `private lMsHelpAuto := .T.` / `lMsErroAuto := .F.` / `lAutoErrNoFile := .T.` para suprimir modais `Help()` bloqueantes no `MATXFIS`, filtro de registros bloqueados (`A1_MSBLQL`/`A2_MSBLQL`) e `"NAO USAR"` em `FindMatchingParticipant()`, fallback de `dbSeek` por código na `SA1`/`SA2`, e posicionamento de `SB1` + validação de `SF4` por item em `ResolveItemTES()`.
+
 ## [0.2.0] - 2026-12-17
 
 ### Adicionado
