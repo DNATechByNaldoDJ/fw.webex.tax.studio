@@ -315,12 +315,256 @@ test("[GUARDRAIL][FWWEBEX-FIRST] Zero W0004 (oSeeder), FreeObj(@oError), ReloadA
     const view = fs.readFileSync(path.join(rootDir, "src/fw.webex.tax.studio/mvc/view/fw.webex.tax.studio.view.tlpp"), "utf8");
     assert.ok(view.includes("fw.webex.modal.js"), "View deve declarar fw.webex.modal.js em GetRequiredResources()");
     assert.ok(view.includes("fw.webex.report.js"), "View deve declarar fw.webex.report.js em GetRequiredResources()");
-    assert.ok(view.includes("taxstudio-btn-report-sim"), "View deve oferecer botao WebExReport na aba Resultados");
-    assert.ok(view.includes("taxstudio-btn-report-diff"), "View deve oferecer botao WebExReport na aba Comparador");
+    assert.ok(view.includes("taxstudio-btn-report-sim"), "View deve oferecer botao WebExReport Consolidado no cabecalho principal");
+    assert.ok(!view.includes("taxstudio-btn-report-diff"), "View nao deve duplicar botao WebExReport na aba Comparador");
+    assert.ok(view.includes("EnableReportPrint(.F.)"), "Grid de Itens deve ocultar botao Relatorio isolado");
+    assert.ok(view.includes('GetResourceContent("fw.webex.file.converter.js")'), "View deve injetar fw.webex.file.converter.js para Pacote .ZIP");
+    assert.ok(view.includes('GetResourceContent("fw.webex.report.js")'), "View deve injetar fw.webex.report.js para WebExReport");
 
     const js = fs.readFileSync(path.join(rootDir, "src/resource/js/fw.webex.tax.studio.js"), "utf8");
     assert.ok(js.includes("fw.Modal.bindDrag"), "JS deve integrar FWWebEx.Modal.bindDrag");
     assert.ok(js.includes("fw.Modal.toggleExpand"), "JS deve integrar FWWebEx.Modal.toggleExpand");
     assert.ok(js.includes("fw.Report.openQuickReport"), "JS deve integrar FWWebEx.Report.openQuickReport");
     assert.ok(js.includes("fwwebex:tab-change"), "JS deve disparar evento fwwebex:tab-change");
+});
+
+test("[FASE 4][EVIDENCIA] buildSimulationReportConfig e buildEvidencePackageFiles geram pacote completo offline", () => {
+    const simData = {
+        context: { branch: "01", operation: "S", docType: "N", participant: "000001", unit: "01", refDate: "2026-12-16" },
+        totals: { merchandise: 1000, legacyTaxTotal: 180, configuratorTaxTotal: 92.5, effectiveTaxRate: 27.25 },
+        items: [{ item: "01", productCode: "PA0001", tes: "501", cfop: "5102", merchandise: 1000, legacyTaxTotal: 180, configuratorTaxTotal: 92.5, engineLabel: "F2B + TES" }],
+        taxes: [
+            { origin: "CONFIGURATOR", item: "01", productCode: "PA0001", tes: "501", cfop: "5102", ncm: "84713012", code: "CBS_FED", description: "CBS Federal", base: 1000, rate: 0.9, value: 9.0, memory: { formulaSymbolic: "BASE * 0.9%" } },
+            { origin: "LEGACY", item: "01", productCode: "PA0001", tes: "501", cfop: "5102", ncm: "84713012", code: "ICMS", description: "ICMS Padrao", base: 1000, rate: 18, value: 180, memory: { formulaSymbolic: "BASE * 18%" } }
+        ],
+        xray: [
+            { item: "01", productCode: "PA0001", rule: "000143", description: "CBS", status: "MATCH", reason: "Elegivel", gates: { validity: { status: "MATCH" }, uf: { status: "MATCH" }, participant: { status: "MATCH" }, product: { status: "MATCH" }, operation: { status: "MATCH" } } }
+        ]
+    };
+    const cfg = taxStudio.buildSimulationReportConfig(simData);
+    assert.equal(cfg.summary.length, 4);
+    assert.equal(cfg.sections.length, 3);
+    assert.equal(cfg.sections[0].rows.length, 2);
+    assert.ok(Array.isArray(cfg.sections[2].rows[0]), "Linhas do WebExReport devem ser arrays posicionais");
+    assert.equal(cfg.sections[2].rows[0][1], "000143");
+
+    const diffData = {
+        totals: { deltaMerchandise: 0, deltaLegacy: -50, deltaConfigurator: 25, deltaEffectiveRate: -2.5 },
+        rows: [{ status: "CHANGED", origin: "CONFIGURATOR", item: "01", code: "CBS_FED", valueA: 9, valueB: 34, deltaValue: 25 }]
+    };
+    const files = taxStudio.buildEvidencePackageFiles(simData, diffData, "Cenario A", "Cenario B");
+    assert.ok(files["MANIFEST.txt"].includes("Filial: 01"));
+    assert.ok(files["tributos.csv"].includes("CONFIGURADOR_F2B;01;PA0001;501;5102;84713012;CBS_FED"));
+    assert.ok(files["raiox_f2b.csv"].includes("01;PA0001;000143;CBS;MATCH"));
+    assert.ok(files["memoria_calculo.md"].includes("CBS_FED"));
+    assert.ok(files["comparativo_diff.md"].includes("Cenario A"));
+    assert.ok(JSON.parse(files["simulacao.json"]).context.branch === "01");
+});
+
+test("[FASE 4][VIEW] GetRequiredResources inclui fw.webex.report.css e fw.webex.file.converter.js e botoes de Carrossel/.ZIP", () => {
+    const viewSrc = fs.readFileSync(path.join(rootDir, "src/fw.webex.tax.studio/mvc/view/fw.webex.tax.studio.view.tlpp"), "utf8");
+    const jsSrc = fs.readFileSync(path.join(rootDir, "src/resource/js/fw.webex.tax.studio.js"), "utf8");
+    assert.ok(viewSrc.includes('"fw.webex.report.css"') && viewSrc.includes('"fw.webex.file.converter.js"'));
+    assert.ok(viewSrc.includes("taxstudio-btn-carousel-sim") && viewSrc.includes("taxstudio-btn-zip-sim"));
+    assert.ok(jsSrc.includes("fw.Report.openQuickReport") && jsSrc.includes("fw.Report.openCarousel") && jsSrc.includes("fw.FileConverter.buildZipBytes"));
+});
+
+test("[REGRESSION][REPORT] openCompareReport, openSimulationReport, openSimulationCarousel e downloadEvidenceZip executam sem ReferenceError", async () => {
+    let listener = null;
+    const bridge = {
+        onAdvplToJs: (fn) => { listener = fn; return () => { listener = null; }; },
+        send: (evt, raw) => {
+            const req = JSON.parse(raw);
+            const val = req.params && req.params.price ? Number(req.params.price) : 1000;
+            const resp = {
+                requestId: req.requestId,
+                action: req.action,
+                ok: true,
+                data: {
+                    context: { branch: "01", operationType: "S", docType: "N", referenceDate: "20261217", participantCode: "000001", participantStore: "01" },
+                    summary: { merchandiseTotal: val, legacyTaxTotal: val * 0.18, configuratorTaxTotal: val * 0.01, totalTaxes: val * 0.19, effectiveRate: 19 },
+                    items: [{ item: "01", productCode: "PA0001", tes: "501", cfop: "5102", total: val, legacyTotal: val * 0.18, configuratorTotal: val * 0.01, originMode: "HYBRID" }],
+                    taxes: [{ origin: "CONFIGURATOR", item: "01", productCode: "PA0001", code: "CBS_FED", description: "CBS", base: val, rate: 1, value: val * 0.01 }],
+                    xray: {
+                        summary: { totalRules: 1, totalEvaluated: 1, matched: 1, noMatch: 0, partial: 0 },
+                        rows: [{
+                            item: "01",
+                            productCode: "PA0001",
+                            ruleCode: "CBS001",
+                            ruleDesc: "CBS Padrao",
+                            status: "MATCHED",
+                            reason: "Todos os gates atendidos",
+                            gates: {
+                                vigencia: { state: "PASS" },
+                                origemDest: { state: "PASS" },
+                                participante: { state: "PASS" },
+                                produto: { state: "PASS" },
+                                operacao: { state: "PASS" }
+                            }
+                        }]
+                    }
+                }
+            };
+            if (listener) listener(taxStudio.EVT_RESPONSE, JSON.stringify(resp));
+        }
+    };
+    const prevFW = globalThis.FWWebEx;
+    const prevURL = globalThis.URL;
+    const calls = { quick: [], carousel: [], zipFiles: null };
+    globalThis.FWWebEx = {
+        Report: {
+            openQuickReport: (cfg) => calls.quick.push(cfg),
+            openCarousel: (cfg) => calls.carousel.push(cfg)
+        },
+        FileConverter: {
+            buildZipBytes: (filesMap) => { calls.zipFiles = filesMap; return new Uint8Array([80, 75, 5, 6]); }
+        }
+    };
+    const fakeDoc = {
+        getElementById: () => null,
+        querySelector: () => null,
+        querySelectorAll: () => [],
+        createElement: () => ({ click: () => {}, setAttribute: () => {} }),
+        body: { appendChild: () => {}, removeChild: () => {} }
+    };
+    globalThis.URL = { createObjectURL: () => "blob:mock", revokeObjectURL: () => {} };
+    try {
+        const client = taxStudio.createClient(fakeDoc, bridge);
+        await client.simulate({ price: 1000 });
+        await client.simulate({ price: 2000 });
+        client.pushCenterMessage("error", "Teste regressao pushCenterMessage", false);
+        client.openSimulationReport();
+        client.openSimulationCarousel();
+        client.openCompareReport();
+        client.downloadEvidenceZip();
+
+        assert.equal(calls.quick.length, 2, "Deve abrir QuickReport para Simulacao e para Diff");
+        assert.ok(calls.quick[0].id && calls.quick[1].id, "Ambos os QuickReports devem informar cfg.id (obrigatorio em FWWebEx.Report.openQuickReport)");
+        assert.ok(Array.isArray(calls.quick[1].sections) && calls.quick[1].sections.length === 1, "Relatorio Diff deve conter sections para renderizacao no WebExReport");
+        assert.equal(calls.quick[1].rows.length, 1, "Relatorio Diff deve conter linha comparada");
+        assert.ok(Array.isArray(calls.quick[1].rows[0]), "Linhas do WebExReport devem ser arrays posicionais (Array<Array>)");
+        assert.ok(String(calls.quick[1].rows[0][6]).includes("10,00"), "Delta CBS entre 1000 e 2000 deve ser +R$ 10,00");
+        assert.ok(Array.isArray(calls.quick[0].summary) && calls.quick[0].summary.length === 4, "WebExReport deve receber summary[] com 4 KPIs");
+        assert.ok(calls.quick[0].subtitle.includes("Op S") && calls.quick[0].subtitle.includes("Ref 20261217"), "Subtitulo deve usar operationType e referenceDate");
+        assert.ok(calls.quick[0].summary[0].value.includes("2.000") || calls.quick[0].summary[0].value.includes("2000"), "KPI Mercadoria deve ler summary.merchandiseTotal");
+        assert.ok(Array.isArray(calls.quick[0].sections[1].rows[0]) && String(calls.quick[0].sections[1].rows[0][4]).includes("2000"), "Matriz deve ler items[].total em formato posicional");
+        assert.equal(calls.quick[0].sections[1].rows[0][7], "HYBRID", "Matriz deve ler items[].originMode");
+        assert.equal(calls.quick[0].sections.length, 4, "Relatorio consolidado com 2+ cenarios deve incluir 4a secao Comparador Diff");
+        assert.equal(calls.quick[0].sections[2].rows.length, 1, "Raio-X do relatorio deve ler data.xray.rows");
+        assert.equal(calls.quick[0].sections[2].rows[0][1], "CBS001", "Raio-X deve ler ruleCode");
+        assert.ok(calls.quick[0].sections[3].title.includes("Comparador Diff"), "4a secao consolidada deve ser o Comparador Diff");
+        assert.ok(String(calls.quick[0].sections[3].rows[0][6]).includes("10,00"), "4a secao consolidada deve trazer Delta CBS +R$ 10,00");
+        assert.equal(calls.carousel.length, 1, "Deve abrir Carrossel Executivo");
+        assert.ok(calls.zipFiles && calls.zipFiles["comparativo_diff.md"], "Pacote ZIP deve incluir comparativo_diff.md");
+        assert.ok(calls.zipFiles["raiox_f2b.csv"].includes("CBS001;CBS Padrao;MATCHED;PASS;PASS;PASS;PASS;PASS"), "raiox_f2b.csv deve exportar gates reais do auditor.tlpp");
+        assert.ok(calls.zipFiles["MANIFEST.txt"].includes("Participante: 000001/01") && calls.zipFiles["MANIFEST.txt"].includes("Regras F2B auditadas: 1"), "MANIFEST.txt deve refletir contexto e contagem reais");
+        client.destroy();
+    } finally {
+        globalThis.FWWebEx = prevFW;
+        globalThis.URL = prevURL;
+    }
+});
+
+test("[FISCAL][HARDENING] NF_TOTAL real, FECP/Retencoes/II, IT_DESPESA, F2B_STATUS/F2B_ALTERA, F22_TPPART e SM0 M0_ESTENT", () => {
+    const drySrc = fs.readFileSync(path.join(rootDir, "src/fw.webex.tax.studio/engine/fw.webex.tax.studio.dryrun.tlpp"), "utf8");
+    const audSrc = fs.readFileSync(path.join(rootDir, "src/fw.webex.tax.studio/engine/fw.webex.tax.studio.auditor.tlpp"), "utf8");
+
+    assert.ok(drySrc.includes('"NF_TOTAL"') && drySrc.includes('jSummary["nfTotal"]'), "dryrun.tlpp deve usar NF_TOTAL real do MATXFIS");
+    assert.ok(drySrc.includes('jSummary["retentionTotal"]') && drySrc.includes('["isRetention"]'), "dryrun.tlpp deve segregar retencoes na fonte");
+    assert.ok(drySrc.includes('"IT_VALFECP"') && drySrc.includes('"IT_VFECPST"') && drySrc.includes('"IT_VFCPDIF"'), "dryrun.tlpp deve extrair FECP (ICMS, ST e DIFAL)");
+    assert.ok(drySrc.includes('"IT_VALIRR"') && drySrc.includes('"IT_VALCSL"') && drySrc.includes('"IT_VALINS"') && drySrc.includes('"IT_VALII"'), "dryrun.tlpp deve extrair IRRF, CSLL, INSS e II");
+    assert.ok(!drySrc.includes('"IT_BASEII"') && !drySrc.includes('"IT_ALIQII"'), "dryrun.tlpp nao pode usar referencias inexistentes IT_BASEII/IT_ALIQII");
+    assert.ok(drySrc.includes("LoadValidFisRefs") && drySrc.includes("HasFisRef") && drySrc.includes('MaFisRelImp("", {"SF1", "SD1", "SF2", "SD2", "SC5", "SC6"})'), "dryrun.tlpp deve validar referencias opcionais via MaFisRelImp antes de chamar MaFisRet");
+    assert.ok(drySrc.includes('nExpenses') && drySrc.includes('jItemCtx["expenses"]'), "dryrun.tlpp deve repassar despesas acessorias ao MaFisAdd");
+    assert.ok(audSrc.includes('"F2B_STATUS"') && audSrc.includes('"F2B_ALTERA"') && !audSrc.includes('cStat != "1"'), "auditor.tlpp deve manter F2B_STATUS=2 (Aprovada) e 1 (Teste), ignorando apenas F2B_ALTERA=1");
+    assert.ok(audSrc.includes('"F22_TPPART"'), "auditor.tlpp deve filtrar F22_TPPART (Cliente x Fornecedor)");
+    assert.ok(audSrc.includes('"M0_ESTENT"') && audSrc.includes('ResolveBranchUf'), "auditor.tlpp deve priorizar M0_ESTENT da filial simulada");
+    assert.ok(audSrc.includes('"F25_CODIGO"'), "auditor.tlpp deve tratar perfil de produto por origem/atributo (F25) sem falso FAIL");
+    const healthSrc = fs.readFileSync(path.join(rootDir, "src/fw.webex.tax.studio/engine/fw.webex.tax.studio.health.tlpp"), "utf8");
+    assert.ok(healthSrc.includes('"MaFisRelImp"') && healthSrc.includes('"MaFisFound"') && healthSrc.includes('"MaFisSave"') && healthSrc.includes('"MaFisRestore"'), "health.tlpp deve validar todas as funcoes MATXFIS usadas");
+    assert.ok(healthSrc.includes('"F24"') && healthSrc.includes('"F25"'), "health.tlpp deve validar tabelas F24 e F25 com descricoes corretas");
+});
+
+test("[TIMEOUT][PERF] Timeout adaptativo por acao/volume, resposta tardia, COUNT(*) + cache F21-F25 e scan limitado SB1/SF4", async () => {
+    assert.equal(taxStudio.resolveTimeoutMs("health", {}), 30000, "health deve ter timeout de 30s");
+    assert.equal(taxStudio.resolveTimeoutMs("simulate", { items: [{}] }), 90000, "simulate com 1 item deve ter timeout base de 90s");
+    assert.equal(taxStudio.resolveTimeoutMs("simulate", { items: new Array(10).fill({}) }), 225000, "simulate com 10 itens deve escalar para 225s");
+    assert.equal(taxStudio.resolveTimeoutMs("simulate", { items: new Array(30).fill({}) }), 300000, "simulate deve respeitar teto de 300s");
+
+    let listener = null;
+    let lastReqId = null;
+    const bridge = {
+        onAdvplToJs: (fn) => { listener = fn; return () => { listener = null; }; },
+        send: (_evt, raw) => { lastReqId = JSON.parse(raw).requestId; }
+    };
+    const fakeDoc = {
+        getElementById: () => null,
+        querySelector: () => null,
+        querySelectorAll: () => []
+    };
+    const client = taxStudio.createClient(fakeDoc, bridge);
+    const env = await client.send("simulate", { items: [{}], _timeoutMs: 60 });
+    assert.equal(env.ok, false, "Timeout deve resolver com ok=false");
+    assert.equal(env.error.code, "TIMEOUT", "Codigo de erro deve ser TIMEOUT");
+    assert.equal(env.error.timeoutMs, 60, "timeoutMs deve refletir valor aplicado");
+
+    // Late response after timeout should not throw
+    if (listener && lastReqId) {
+        listener(taxStudio.EVT_RESPONSE, JSON.stringify({
+            requestId: lastReqId,
+            action: "simulate",
+            ok: true,
+            data: { context: { branch: "01" }, summary: { merchandiseTotal: 100 }, items: [], taxes: [] }
+        }));
+    }
+    client.destroy();
+
+    const audSrc = fs.readFileSync(path.join(rootDir, "src/fw.webex.tax.studio/engine/fw.webex.tax.studio.auditor.tlpp"), "utf8");
+    const drySrc = fs.readFileSync(path.join(rootDir, "src/fw.webex.tax.studio/engine/fw.webex.tax.studio.dryrun.tlpp"), "utf8");
+    const scnSrc = fs.readFileSync(path.join(rootDir, "src/fw.webex.tax.studio/engine/fw.webex.tax.studio.scenario.tlpp"), "utf8");
+
+    assert.ok(audSrc.includes("SELECT COUNT(*) AS QTD FROM") && audSrc.includes("jCacheOD"), "auditor.tlpp deve usar COUNT(*) e cache em memoria por perfil");
+    assert.ok(drySrc.includes('jResp["metrics"]["elapsedMs"]'), "dryrun.tlpp deve emitir metrics.elapsedMs");
+    assert.ok(scnSrc.includes("jLinked:HasProperty") && scnSrc.includes("nScan < 500") && scnSrc.includes("F4_MSBLQL"), "scenario.tlpp deve usar lookup O(1), teto de scan e ignorar registros bloqueados");
+});
+
+test("[BATCH][DBSTUDIO] Gerador em lote profissional (SB1/CSV, Clone NF SD1/SD2, Auditoria F2B, sync grade e 5a secao no Report)", () => {
+    const thSrc = fs.readFileSync(path.join(rootDir, "include/fw.webex.tax.studio.th"), "utf8");
+    const scnSrc = fs.readFileSync(path.join(rootDir, "src/fw.webex.tax.studio/engine/fw.webex.tax.studio.scenario.tlpp"), "utf8");
+    const dispSrc = fs.readFileSync(path.join(rootDir, "src/fw.webex.tax.studio/core/fw.webex.tax.studio.dispatcher.tlpp"), "utf8");
+    const appSrc = fs.readFileSync(path.join(rootDir, "src/fw.webex.tax.studio/core/fw.webex.tax.studio.app.tlpp"), "utf8");
+    const modSrc = fs.readFileSync(path.join(rootDir, "src/fw.webex.tax.studio/mvc/model/fw.webex.tax.studio.model.tlpp"), "utf8");
+    const viewSrc = fs.readFileSync(path.join(rootDir, "src/fw.webex.tax.studio/mvc/view/fw.webex.tax.studio.view.tlpp"), "utf8");
+
+    assert.ok(thSrc.includes('FWWEBEX_TAX_STUDIO_ACT_BATCH') && taxStudio.ACT_BATCH === "batch", "Contrato ACT_BATCH sincronizado");
+    assert.ok(scnSrc.includes("SeekActiveRule") && scnSrc.includes("F2B_ALTERA") && scnSrc.includes("F2B_VIGFIM"), "scenario.tlpp deve ignorar F2B_ALTERA=1 e respeitar F2B_VIGFIM");
+    assert.ok(scnSrc.includes("FindRuleDestUF") && scnSrc.includes("F21_UFDEST"), "scenario.tlpp deve considerar perfil F21 (UF destino)");
+    assert.ok(scnSrc.includes("F22_TPPART"), "scenario.tlpp deve filtrar F22_TPPART (Cliente vs Fornecedor)");
+    assert.ok(scnSrc.includes("BuildBatchFromSB1") && scnSrc.includes("BuildBatchFromInvoice") && scnSrc.includes("BuildRulesAuditBatch"), "scenario.tlpp deve expor os 3 motores de lote");
+    assert.ok(!scnSrc.includes("FreeObj(@jLinked)\n                FreeObj(@jLinked)"), "Sem FreeObj duplicado em scenario.tlpp");
+    assert.ok(dispSrc.includes("FWWEBEX_TAX_STUDIO_ACT_BATCH"), "dispatcher.tlpp deve rotear acao batch");
+    assert.ok(modSrc.includes("SyncItemsFromPayload") && appSrc.includes("SyncGridFromPayload"), "Model e App devem sincronizar grade apos seed/batch");
+    assert.ok(viewSrc.includes("taxstudio-dyn-pane-sb1") && viewSrc.includes("taxstudio-dyn-pane-invoice") && viewSrc.includes("taxstudio-dyn-pane-audit"), "View deve exibir as 4 sub-abas do Gerador Dinamico");
+
+    assert.equal(taxStudio.resolveTimeoutMs("batch", { mode: "sb1" }), 90000, "Lote SB1 deve ter timeout de 90s");
+    assert.equal(taxStudio.resolveTimeoutMs("batch", { mode: "audit_rules", limit: 20 }), 240000, "Auditoria F2B (20 regras) deve escalar timeout para 240s");
+
+    const auditData = {
+        summary: { totalCatalog: 10, tested: 2, triggered: 1, notTriggered: 1, errors: 0, elapsedMs: 120 },
+        rows: [
+            { ruleCode: "TR0001", ruleDesc: "CBS <script>x</script>", status: "TRIGGERED", participant: "DF0001/01", product: "PA01", ruleTaxValue: 50, effectiveRate: 5, diagnostic: "OK" },
+            { ruleCode: "TR0002", ruleDesc: "IBS", status: "NOT_TRIGGERED", participant: "DF0001/01", product: "PA01", ruleTaxValue: 0, effectiveRate: 0, diagnostic: "Perfil F22" }
+        ]
+    };
+    const audHtml = taxStudio.renderAuditBatchHtml(auditData);
+    assert.ok(audHtml.includes("TR0001") && !audHtml.includes("<script>"), "renderAuditBatchHtml deve escapar XSS");
+
+    const cfg = taxStudio.buildSimulationReportConfig(
+        { context: { branch: "01" }, summary: { merchandiseTotal: 1000 }, items: [], taxes: [], xray: { rows: [] } },
+        null,
+        auditData
+    );
+    assert.equal(cfg.sections.length, 4, "Relatorio consolidado deve incluir secao Auditoria de Cobertura F2B quando houver auditData");
+    assert.ok(cfg.sections[3].title.includes("Auditoria de Cobertura F2B"), "Titulo da secao de auditoria no relatorio");
+    assert.ok(Array.isArray(cfg.sections[3].rows[0]) && cfg.sections[3].rows[0][0] === "TR0001", "Linhas da auditoria devem ser arrays posicionais");
 });

@@ -4,6 +4,23 @@ Todas as alterações relevantes neste projeto serão documentadas neste arquivo
 
 O formato segue a recomendação de [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/).
 
+## [0.2.0] - 2026-12-17
+
+### Adicionado
+- **Gerador Dinamico & Analise em Lote (Padrao DBStudio, 4 sub-abas)**:
+  - **Por Regra F2B**: amostra mista Match + No-Match (`BOTH`), suporte a `F21_UFDEST`, filtro `F22_TPPART`, ignorando `F2B_ALTERA == "1"` e respeitando `[F2B_VIGINI, F2B_VIGFIM]`.
+  - **Lote Cadastro SB1 / CSV**: filtros fiscais diretos (`NCM`, `Grupo`, `Tipo`, `Origem`, limite 5..50) com `B1_PRV1`, `B1_TE`/`B1_TS` ou colagem CSV (`PROD;TES;CFOP;QTD;VLR`).
+  - **Clonar NF Real (Read-Only)**: leitura de `SF1`/`SD1` e `SF2`/`SD2` como template de simulacao (com frete, seguro, desconto e despesas).
+  - **Auditoria de Cobertura F2B da Filial**: varredura em lote das regras vigentes com placar consolidado integrado ao Relatorio Consolidado e Carrossel.
+- **Relatorio Consolidado no Cabecalho Principal**: unificacao de **Relatorio Consolidado**, **Carrossel** e **Pacote .ZIP** no cabecalho (consolidando Tributos, Matriz, Raio-X F2B, Comparador Diff e Auditoria F2B).
+- **Hardening Fiscal MATXFIS / FISA170**: whitelist dinamica via `MaFisRelImp`, `NF_TOTAL` real, `IT_DESPESA`, FECP (ICMS/ST/DIFAL), `II` (`IT_VALII`), `ICMS-DES`, retencoes segregadas, `F22_TPPART`, `M0_ESTENT`, `F25`, `COUNT(*)` + cache em memoria e timeout adaptativo (30s..300s).
+
+### Corrigido
+- Linhas em branco e cabecalho vazio no `WebExReport` / Carrossel (migracao para `rows` posicionais `Array<Array>` e `summary[]`).
+- Carregamento efetivo de `fw.webex.file.converter.js`, `fw.webex.report.js` e `fw.webex.report.css` para o `Pacote .ZIP` e Carrossel.
+- Sincronizacao da grade de Itens apos geracao por Regra, Lote SB1 ou Clone de NF.
+- `openCompareReport()`, `downloadEvidenceZip()` e `pushCenterMessage()`.
+
 ## [Unreleased]
 
 ### Added
@@ -104,3 +121,8 @@ O formato segue a recomendação de [Keep a Changelog](https://keepachangelog.co
   - `fw.webex.tax.studio.js` / `fw.webex.tax.studio.css`: delegação do escaping HTML para `FWWebEx.Safe.escapeHtml`, conformidade 100% ASCII 7-bit e reforço da suíte `tests/tax-studio-runtime.test.mjs` (**15/15 PASSED**).
 - **Documentação atualizada (`AGENTS.md`, `AGENTS.pt-BR.md`, `README.md`, `docs/CONTRATO-PAYLOADS.md`):**
   - Formalizadas as regras obrigatórias de compilação no mesmo RPO (`FWWebEx >= v21.3.1` + `fw.webex.totvs.feature.app.runner.tlpp` antes do satélite), ordem de `namespace`/`using namespace` antes de `#include`, `GetRequiredResources()`, `WebExBrowseDispatcher():EncodeResponse()`, `FreeObj(@oErr)`, `FWWebEx.Safe.escapeHtml`, ASCII 7-bit em `src/resource/` e ação `seed` no contrato de payloads.
+
+### Added (Fase 4 Concluída · Pacote de Evidência — `v0.1.0-alpha.17`)
+- **Evidência Multi-Seção (`WebExReport`):** botão **Evidência (Report)** na aba **Cálculos** exportando KPIs, Tributos (`TES` + `F2B`), Matriz Produto × Origem e **Raio-X F2B** em **PDF vetorial**, **`.xlsx`**, **CSV** e **Markdown**.
+- **Carrossel Executivo:** botão **Carrossel** conectado a `FWWebEx.Report.openCarousel()`.
+- **Pacote `.ZIP` Offline (`WebExFileConverter`):** botão **Pacote `.ZIP`** gerando `webex-tax-studio-evidencia-<filial>.zip` via `FWWebEx.FileConverter.buildZipBytes()` com `MANIFEST.txt`, `simulacao.json`, `tributos.csv`, `raiox_f2b.csv`, `memoria_calculo.md` e `comparativo_diff.md`.

@@ -5,6 +5,7 @@
     var EVT_RESPONSE = "TAX.STUDIO:RESPONSE";
     var ACT_HEALTH = "health";
     var ACT_SIMULATE = "simulate";
+    var ACT_BATCH = "batch";
 
     function getSafe() {
         if (globalScope.FWWebEx && globalScope.FWWebEx.Safe) {
@@ -575,10 +576,348 @@
         return lines.join("\n");
     }
 
+    function csvEscapeSemi(val) {
+        var s = String(val === undefined || val === null ? "" : val);
+        if (s.indexOf(";") >= 0 || s.indexOf('"') >= 0 || s.indexOf("\n") >= 0) {
+            return '"' + s.replace(/"/g, '""') + '"';
+        }
+        return s;
+    }
+
+    function extractXRayRows(xrayObj) {
+        if (Array.isArray(xrayObj)) {
+            return xrayObj;
+        }
+        if (xrayObj && Array.isArray(xrayObj.rows)) {
+            return xrayObj.rows;
+        }
+        return [];
+    }
+
+    function renderAuditBatchHtml(auditData) {
+        var safe = getSafe();
+        var data = auditData || {};
+        var sum = data.summary || {};
+        var rows = Array.isArray(data.rows) ? data.rows : [];
+        var html = [];
+        html.push('<div class="d-flex flex-wrap gap-2 mb-2 small">');
+        html.push('<span class="badge bg-secondary">Catalogo: ' + safe.escHtml(String(sum.totalCatalog || 0)) + '</span>');
+        html.push('<span class="badge bg-primary">Testadas: ' + safe.escHtml(String(sum.tested || 0)) + '</span>');
+        html.push('<span class="badge bg-success">Disparadas: ' + safe.escHtml(String(sum.triggered || 0)) + '</span>');
+        html.push('<span class="badge bg-warning text-dark">Nao Disparadas: ' + safe.escHtml(String(sum.notTriggered || 0)) + '</span>');
+        if (Number(sum.errors || 0) > 0) {
+            html.push('<span class="badge bg-danger">Erros: ' + safe.escHtml(String(sum.errors)) + '</span>');
+        }
+        html.push('<span class="badge bg-dark">' + safe.escHtml(String(sum.elapsedMs || 0)) + ' ms</span>');
+        html.push('</div>');
+        if (!rows.length) {
+            html.push('<div class="text-muted small">Nenhuma regra F2B avaliada.</div>');
+            return html.join("");
+        }
+        html.push('<div class="table-responsive"><table class="table table-sm table-hover mb-0 taxstudio-table">');
+        html.push('<thead><tr><th>Regra F2B</th><th>Descricao</th><th>Status</th><th>Partic.</th><th>Produto</th><th class="text-end">Vlr. Regra</th><th class="text-end">Carga</th><th>Diagnostico</th></tr></thead><tbody>');
+        rows.forEach(function (r) {
+            var st = String(r.status || "");
+            var badgeCls = st === "TRIGGERED" ? "bg-success" : (st === "ERROR" ? "bg-danger" : "bg-warning text-dark");
+            var stLabel = st === "TRIGGERED" ? "Disparou" : (st === "ERROR" ? "Erro" : "Nao Disparou");
+            html.push("<tr>");
+            html.push('<td class="fw-semibold">' + safe.escHtml(r.ruleCode || "-") + "</td>");
+            html.push("<td>" + safe.escHtml(r.ruleDesc || "") + "</td>");
+            html.push('<td><span class="badge ' + badgeCls + '">' + safe.escHtml(stLabel) + "</span></td>");
+            html.push("<td>" + safe.escHtml(r.participant || "-") + "</td>");
+            html.push("<td>" + safe.escHtml(r.product || "-") + "</td>");
+            html.push('<td class="text-end">' + safe.escHtml(fmtMoney(r.ruleTaxValue || 0)) + "</td>");
+            html.push('<td class="text-end">' + safe.escHtml(fmtRate(r.effectiveRate || 0)) + "</td>");
+            html.push("<td>" + safe.escHtml(r.diagnostic || "") + "</td>");
+            html.push("</tr>");
+        });
+        html.push("</tbody></table></div>");
+        return html.join("");
+    }
+
+    function buildSimulationReportConfig(simData, diffCtx, auditData) {
+        var data = simData || {};
+        var ctx = data.context || {};
+        var sum = data.summary || data.totals || {};
+        var taxes = Array.isArray(data.taxes) ? data.taxes : [];
+        var items = Array.isArray(data.items) ? data.items : [];
+        var xray = extractXRayRows(data.xray);
+        var taxRows = taxes.map(function (t) {
+            return [
+                t.origin === "CONFIGURATOR" ? "Configurador (F2B)" : "Legado (TES)",
+                String(t.item || ""),
+                String(t.productCode || ""),
+                String(t.code || ""),
+                String(t.description || ""),
+                fmtMoney(t.base || 0),
+                fmtRate(t.rate || 0),
+                fmtMoney(t.value || 0)
+            ];
+        });
+        var itemRows = items.map(function (it) {
+            var merch = it.total !== undefined ? it.total : (it.merchandise || 0);
+            var leg = it.legacyTotal !== undefined ? it.legacyTotal : (it.legacyTaxTotal || 0);
+            var conf = it.configuratorTotal !== undefined ? it.configuratorTotal : (it.configuratorTaxTotal || 0);
+            return [
+                String(it.item || ""),
+                String(it.productCode || ""),
+                String(it.tes || ""),
+                String(it.cfop || ""),
+                fmtMoney(merch),
+                fmtMoney(leg),
+                fmtMoney(conf),
+                String(it.originMode || it.engineLabel || "")
+            ];
+        });
+        var xrayRows = xray.map(function (xr) {
+            return [
+                String(xr.item || ""),
+                String(xr.ruleCode || xr.rule || ""),
+                String(xr.ruleDesc || xr.description || ""),
+                String(xr.status || ""),
+                String(xr.reason || "")
+            ];
+        });
+        var opLabel = ctx.operationType || ctx.operation || "-";
+        var refLabel = ctx.referenceDate || ctx.refDate || "-";
+        var branchLabel = ctx.branch || "-";
+        var partLabel = ctx.participantName || ctx.participantCode || ctx.participant || "Dry-Run";
+        var merchVal = sum.merchandiseTotal !== undefined ? sum.merchandiseTotal : (sum.merchandise || 0);
+        var effVal = sum.effectiveRate !== undefined ? sum.effectiveRate : (sum.effectiveTaxRate || 0);
+        var taxCols = [
+            { title: "Origem", align: "left" },
+            { title: "Item", align: "center" },
+            { title: "Produto", align: "left" },
+            { title: "Tributo", align: "left" },
+            { title: "Descricao", align: "left" },
+            { title: "Base", align: "right" },
+            { title: "Aliq (%)", align: "right" },
+            { title: "Valor (R$)", align: "right", total: true }
+        ];
+        var itemCols = [
+            { title: "Item", align: "center" },
+            { title: "Produto", align: "left" },
+            { title: "TES", align: "center" },
+            { title: "CFOP", align: "center" },
+            { title: "Mercadoria", align: "right", total: true },
+            { title: "Legado TES", align: "right", total: true },
+            { title: "Config. F2B", align: "right", total: true },
+            { title: "Motor", align: "center" }
+        ];
+        var xrayCols = [
+            { title: "Item", align: "center" },
+            { title: "Regra F2B", align: "left" },
+            { title: "Descricao", align: "left" },
+            { title: "Status", align: "center" },
+            { title: "Diagnostico", align: "left" }
+        ];
+        var summaryKpis = [
+            { label: "Mercadoria", value: fmtMoney(merchVal), color: "#0d6efd" },
+            { label: "Legado (TES)", value: fmtMoney(sum.legacyTaxTotal || 0), color: "#ffc107" },
+            { label: "Configurador (F2B)", value: fmtMoney(sum.configuratorTaxTotal || 0), color: "#0dcaf0" },
+            { label: "Carga Efetiva", value: fmtRate(effVal), color: "#198754" }
+        ];
+        var sections = [
+            {
+                title: "Tributos Calculados (Legado TES x Configurador F2B)",
+                columns: taxCols,
+                rows: taxRows
+            },
+            {
+                title: "Matriz Produto x Origem",
+                columns: itemCols,
+                rows: itemRows
+            },
+            {
+                title: "Raio-X F2B (Elegibilidade)",
+                columns: xrayCols,
+                rows: xrayRows
+            }
+        ];
+        if (diffCtx && diffCtx.diff && Array.isArray(diffCtx.diff.rows) && diffCtx.diff.rows.length) {
+            var diffCols = [
+                { title: "Status", align: "center" },
+                { title: "Origem", align: "left" },
+                { title: "Item", align: "center" },
+                { title: "Tributo", align: "left" },
+                { title: "Valor A (R$)", align: "right", total: true },
+                { title: "Valor B (R$)", align: "right", total: true },
+                { title: "Delta (R$)", align: "right", total: true }
+            ];
+            var diffRows = diffCtx.diff.rows.map(function (r) {
+                return [
+                    String(r.status || ""),
+                    r.origin === "CONFIGURATOR" ? "Configurador (F2B)" : "Legado (TES)",
+                    String(r.item || ""),
+                    String(r.code || ""),
+                    fmtMoney(r.valueA || 0),
+                    fmtMoney(r.valueB || 0),
+                    fmtSignedMoney(r.deltaValue || 0)
+                ];
+            });
+            var cmpTitle = "Comparador Diff (" + (diffCtx.labelA || "Cenario A") + " vs. " + (diffCtx.labelB || "Cenario B") + ")";
+            sections.push({
+                title: cmpTitle,
+                columns: diffCols,
+                rows: diffRows
+            });
+        }
+        if (auditData && Array.isArray(auditData.rows) && auditData.rows.length) {
+            var audCols = [
+                { title: "Regra F2B", align: "left" },
+                { title: "Descricao", align: "left" },
+                { title: "Status", align: "center" },
+                { title: "Participante", align: "left" },
+                { title: "Produto", align: "left" },
+                { title: "Vlr. Regra (R$)", align: "right", total: true },
+                { title: "Carga (%)", align: "right" },
+                { title: "Diagnostico", align: "left" }
+            ];
+            var audRows = auditData.rows.map(function (r) {
+                return [
+                    String(r.ruleCode || ""),
+                    String(r.ruleDesc || ""),
+                    String(r.status || ""),
+                    String(r.participant || ""),
+                    String(r.product || ""),
+                    fmtMoney(r.ruleTaxValue || 0),
+                    fmtRate(r.effectiveRate || 0),
+                    String(r.diagnostic || "")
+                ];
+            });
+            sections.push({
+                title: "Auditoria de Cobertura F2B (Lote da Filial)",
+                columns: audCols,
+                rows: audRows
+            });
+        }
+        return {
+            id: "taxstudio_evidence_report",
+            company: "WebExTaxStudio",
+            branch: branchLabel,
+            reportCode: "TAXSTUDIO-CONS",
+            user: partLabel,
+            orientation: "LANDSCAPE",
+            title: "WebExTaxStudio - Relatorio Tributario Consolidado",
+            subtitle: "Dry-Run Read-Only | Filial " + branchLabel + " | Op " + opLabel + " | Ref " + refLabel,
+            footerText: "Simulacao Read-Only MATXFIS/FISA170 - Sem gravacao em tabelas fiscais (SF1/SF2/SD1/SD2/F2D).",
+            summary: summaryKpis,
+            kpis: summaryKpis,
+            columns: taxCols,
+            rows: taxRows,
+            sections: sections
+        };
+    }
+
+    function buildEvidencePackageFiles(simData, diffData, labelA, labelB) {
+        var data = simData || {};
+        var ctx = data.context || {};
+        var taxes = Array.isArray(data.taxes) ? data.taxes : [];
+        var xray = extractXRayRows(data.xray);
+        var files = {};
+
+        var taxCsv = ["Origem;Item;Produto;TES;CFOP;NCM;Tributo;Descricao;Base;Aliquota;Valor"];
+        taxes.forEach(function (t) {
+            taxCsv.push([
+                csvEscapeSemi(t.origin === "CONFIGURATOR" ? "CONFIGURADOR_F2B" : "LEGADO_TES"),
+                csvEscapeSemi(t.item || ""),
+                csvEscapeSemi(t.productCode || ""),
+                csvEscapeSemi(t.tes || ""),
+                csvEscapeSemi(t.cfop || ""),
+                csvEscapeSemi(t.ncm || ""),
+                csvEscapeSemi(t.code || ""),
+                csvEscapeSemi(t.description || ""),
+                Number(t.base || 0).toFixed(2),
+                Number(t.rate || 0).toFixed(4),
+                Number(t.value || 0).toFixed(2)
+            ].join(";"));
+        });
+        files["tributos.csv"] = "\uFEFF" + taxCsv.join("\r\n");
+
+        var xrayCsv = ["Item;Produto;Regra;Descricao;Status;Vigencia;UF_F21;Participante_F22;Produto_F24;Operacao_F23;Diagnostico"];
+        xray.forEach(function (xr) {
+            var gates = xr.gates || {};
+            var gVig = gates.vigencia || gates.validity || {};
+            var gOd  = gates.origemDest || gates.uf || {};
+            var gPa  = gates.participante || gates.participant || {};
+            var gPr  = gates.produto || gates.product || {};
+            var gOp  = gates.operacao || gates.operation || {};
+            xrayCsv.push([
+                csvEscapeSemi(xr.item || ""),
+                csvEscapeSemi(xr.productCode || ""),
+                csvEscapeSemi(xr.ruleCode || xr.rule || ""),
+                csvEscapeSemi(xr.ruleDesc || xr.description || ""),
+                csvEscapeSemi(xr.status || ""),
+                csvEscapeSemi(gVig.state || gVig.status || "-"),
+                csvEscapeSemi(gOd.state || gOd.status || "-"),
+                csvEscapeSemi(gPa.state || gPa.status || "-"),
+                csvEscapeSemi(gPr.state || gPr.status || "-"),
+                csvEscapeSemi(gOp.state || gOp.status || "-"),
+                csvEscapeSemi(xr.reason || "")
+            ].join(";"));
+        });
+        files["raiox_f2b.csv"] = "\uFEFF" + xrayCsv.join("\r\n");
+
+        var memMd = ["# Memoria de Calculo - WebExTaxStudio", ""];
+        taxes.forEach(function (t, idx) {
+            memMd.push("## " + (idx + 1) + ". " + (t.code || "TRIBUTO") + " (Item " + (t.item || "-") + ")");
+            memMd.push(buildMemoryMarkdown(t, ctx));
+            memMd.push("");
+        });
+        files["memoria_calculo.md"] = memMd.join("\n");
+        files["simulacao.json"] = JSON.stringify(data, null, 2);
+
+        if (diffData && Array.isArray(diffData.rows)) {
+            files["comparativo_diff.md"] = buildCompareMarkdown(diffData, labelA || "Cenario A", labelB || "Cenario B");
+        }
+
+        var manifest = [
+            "WebExTaxStudio - Pacote de Evidencia Tributaria (Offline)",
+            "Gerado em: " + new Date().toISOString(),
+            "Filial: " + (ctx.branch || "-"),
+            "Operacao: " + (ctx.operationType || ctx.operation || "-") + " | Tipo Doc: " + (ctx.docType || "N"),
+            "Participante: " + (ctx.participantCode || ctx.participant || "-") + "/" + (ctx.participantStore || ctx.unit || "-"),
+            "Tributos: " + taxes.length + " | Regras F2B auditadas: " + xray.length,
+            "Arquivos incluidos:",
+            Object.keys(files).map(function (k) { return " - " + k; }).join("\n")
+        ];
+        files["MANIFEST.txt"] = manifest.join("\n");
+        return files;
+    }
+
+    function resolveTimeoutMs(action, params) {
+        var act = String(action || "").toLowerCase();
+        var prm = params || {};
+        if (prm._timeoutMs !== undefined && Number(prm._timeoutMs) > 0) {
+            return Math.min(600000, Math.max(50, Math.round(Number(prm._timeoutMs))));
+        }
+        var cfg = globalScope.FWWebExTaxStudioConfig || {};
+        if (cfg.timeoutMs !== undefined && Number(cfg.timeoutMs) > 0) {
+            return Math.min(600000, Math.max(5000, Math.round(Number(cfg.timeoutMs))));
+        }
+        if (act === ACT_BATCH) {
+            var bMode = String(prm.mode || "").toLowerCase();
+            if (bMode === "audit_rules") {
+                var ruleLim = Math.max(1, Number(prm.limit || 15));
+                return Math.min(300000, 120000 + (ruleLim * 6000));
+            }
+            return 90000;
+        }
+        if (act === ACT_SIMULATE || act === "compare") {
+            var itemCount = Array.isArray(prm.items) ? prm.items.length : 1;
+            var extraItems = Math.max(0, itemCount - 1);
+            return Math.min(300000, 90000 + (extraItems * 15000));
+        }
+        return 30000;
+    }
+
     function createClient(doc, bridge) {
         var pending = new Map();
+        var timedOutReqs = new Map();
+        var inFlightCount = 0;
         var unsubscribe = null;
         var lastSimData = null;
+        var lastAuditData = null;
         var lastMemoryRow = null;
         var activeOriginFilter = "ALL";
         var activeItemFilter = "ALL";
@@ -607,11 +946,11 @@
         function pushCenterMessage(level, message, openDrawer) {
             var fw = globalScope.FWWebEx || {};
             var lvl = String(level || "info").toLowerCase();
-            var txt = txt;
+            var txt = String(message || "");
             if (lvl === "success") {
                 lastSuccessAt = Date.now();
             }
-            if (lvl === "error" && txt.indexOf("FWWEBEX_FORMVIEW_SUBMIT_RESULT") !== -1 && lastSuccessAt > 0 && (Date.now() - lastSuccessAt) < 8000) {
+            if (lvl === "error" && txt.indexOf("FWWEBEX_FORMVIEW_SUBMIT_RESULT") !== -1 && (inFlightCount > 0 || (lastSuccessAt > 0 && (Date.now() - lastSuccessAt) < 15000))) {
                 return;
             }
             if (fw.FormView && typeof fw.FormView.showFeedback === "function") {
@@ -671,6 +1010,19 @@
             }
         }
 
+        function buildActiveDiffContext() {
+            var snapA = getSnapshot(compareIdxA);
+            var snapB = getSnapshot(compareIdxB);
+            if (!snapA || !snapB || !snapA.data || !snapB.data || compareIdxA === compareIdxB) {
+                return null;
+            }
+            return {
+                diff: computeScenarioDiff(snapA.data, snapB.data),
+                labelA: snapA.label || "Cenario A",
+                labelB: snapB.label || "Cenario B"
+            };
+        }
+
         function openSimulationReport() {
             if (!lastSimData || !Array.isArray(lastSimData.taxes) || !lastSimData.taxes.length) {
                 pushCenterMessage("warning", "Execute uma simulacao antes de gerar o relatorio.", true);
@@ -678,72 +1030,119 @@
             }
             var fw = globalScope.FWWebEx || {};
             if (fw.Report && typeof fw.Report.openQuickReport === "function") {
-                var rows = lastSimData.taxes.map(function (t) {
-                    return {
-                        origem: t.origin === "CONFIGURATOR" ? "Configurador (F2B)" : "Legado (TES)",
-                        item: t.item || "",
-                        produto: t.productCode || "",
-                        codigo: t.code || "",
-                        descricao: t.description || "",
-                        base: Number(t.base || 0),
-                        aliquota: Number(t.rate || 0),
-                        valor: Number(t.value || 0)
-                    };
-                });
-                fw.Report.openQuickReport({
-                    title: "WebExTaxStudio - Simulacao Tributaria",
-                    subtitle: "Dry-Run Read-Only | Filial " + ((lastSimData.context && lastSimData.context.branch) || "-"),
-                    columns: [
-                        { field: "origem", title: "Origem" },
-                        { field: "item", title: "Item" },
-                        { field: "produto", title: "Produto" },
-                        { field: "codigo", title: "Tributo" },
-                        { field: "descricao", title: "Descricao" },
-                        { field: "base", title: "Base", type: "N" },
-                        { field: "aliquota", title: "Aliq (%)", type: "N" },
-                        { field: "valor", title: "Valor (R$)", type: "N" }
-                    ],
-                    rows: rows
-                });
+                fw.Report.openQuickReport(buildSimulationReportConfig(lastSimData, buildActiveDiffContext(), lastAuditData));
             } else {
                 pushCenterMessage("info", "WebExReport indisponivel no momento; utilize Copiar Evidencia (Markdown).", true);
             }
         }
 
+        function openSimulationCarousel() {
+            if (!lastSimData || !Array.isArray(lastSimData.taxes) || !lastSimData.taxes.length) {
+                pushCenterMessage("warning", "Execute uma simulacao antes de abrir o Carrossel.", true);
+                return;
+            }
+            var fw = globalScope.FWWebEx || {};
+            if (fw.Report && typeof fw.Report.openCarousel === "function") {
+                fw.Report.openCarousel(buildSimulationReportConfig(lastSimData, buildActiveDiffContext(), lastAuditData));
+            } else {
+                openSimulationReport();
+            }
+        }
+
+        function getSnapshot(idx) {
+            var n = Number(idx);
+            if (!Number.isInteger(n) || n < 0 || n >= snapshots.length) { return null; }
+            return snapshots[n] || null;
+        }
+
+        function downloadEvidenceZip() {
+            if (!lastSimData || !Array.isArray(lastSimData.taxes) || !lastSimData.taxes.length) {
+                pushCenterMessage("warning", "Execute uma simulacao antes de gerar o Pacote .ZIP.", true);
+                return;
+            }
+            var fw = globalScope.FWWebEx || {};
+            var snapA = getSnapshot(compareIdxA);
+            var snapB = getSnapshot(compareIdxB);
+            var diffData = (snapA && snapB && snapA.data && snapB.data) ? computeScenarioDiff(snapA.data, snapB.data) : null;
+            var filesMap = buildEvidencePackageFiles(lastSimData, diffData, snapA && snapA.label, snapB && snapB.label);
+            if (fw.FileConverter && typeof fw.FileConverter.buildZipBytes === "function" && globalScope.Blob && globalScope.URL) {
+                var zipBytes = fw.FileConverter.buildZipBytes(filesMap);
+                var blob = new globalScope.Blob([zipBytes], { type: "application/zip" });
+                var url = globalScope.URL.createObjectURL(blob);
+                var branchTag = String((lastSimData.context && lastSimData.context.branch) || "01").replace(/[^A-Za-z0-9_-]/g, "");
+                var fileName = "webex-tax-studio-evidencia-" + branchTag + ".zip";
+                var a = doc.createElement("a");
+                a.href = url;
+                a.download = fileName;
+                doc.body.appendChild(a);
+                a.click();
+                doc.body.removeChild(a);
+                setTimeout(function () { globalScope.URL.revokeObjectURL(url); }, 1000);
+                pushCenterMessage("success", "Pacote .ZIP de evidencia gerado: " + fileName, false);
+            } else {
+                pushCenterMessage("info", "WebExFileConverter indisponivel no momento; utilize Copiar Evidencia (Markdown).", true);
+            }
+        }
+
         function openCompareReport() {
-            var snapA = findSnapshot(compareIdA);
-            var snapB = findSnapshot(compareIdB);
-            if (!snapA || !snapB) {
+            var snapA = getSnapshot(compareIdxA);
+            var snapB = getSnapshot(compareIdxB);
+            if (!snapA || !snapB || !snapA.data || !snapB.data) {
                 pushCenterMessage("warning", "Selecione dois cenarios antes de gerar o relatorio Diff.", true);
                 return;
             }
-            var diff = computeScenarioDiff(snapA, snapB);
+            var diff = computeScenarioDiff(snapA.data, snapB.data);
             var fw = globalScope.FWWebEx || {};
             if (fw.Report && typeof fw.Report.openQuickReport === "function") {
                 var rows = (diff.rows || []).map(function (r) {
-                    return {
-                        status: r.status || "",
-                        origem: r.origin || "",
-                        item: r.item || "",
-                        codigo: r.code || "",
-                        valorA: Number(r.valueA || 0),
-                        valorB: Number(r.valueB || 0),
-                        delta: Number(r.deltaValue || 0)
-                    };
+                    return [
+                        String(r.status || ""),
+                        r.origin === "CONFIGURATOR" ? "Configurador (F2B)" : "Legado (TES)",
+                        String(r.item || ""),
+                        String(r.code || ""),
+                        fmtMoney(r.valueA || 0),
+                        fmtMoney(r.valueB || 0),
+                        fmtSignedMoney(r.deltaValue || 0)
+                    ];
                 });
+                var cmpCols = [
+                    { title: "Status", align: "center" },
+                    { title: "Origem", align: "left" },
+                    { title: "Item", align: "center" },
+                    { title: "Tributo", align: "left" },
+                    { title: "Valor A (R$)", align: "right", total: true },
+                    { title: "Valor B (R$)", align: "right", total: true },
+                    { title: "Delta (R$)", align: "right", total: true }
+                ];
+                var dSum = diff.summary || {};
+                var brCtx = (snapB.data && snapB.data.context && snapB.data.context.branch) || (snapA.data && snapA.data.context && snapA.data.context.branch) || "-";
+                var cmpSummary = [
+                    { label: "Delta Mercadoria", value: fmtSignedMoney(dSum.deltaMerch || 0), color: "#0d6efd" },
+                    { label: "Delta Legado (TES)", value: fmtSignedMoney(dSum.deltaLegacy || 0), color: "#ffc107" },
+                    { label: "Delta Configurador (F2B)", value: fmtSignedMoney(dSum.deltaConf || 0), color: "#0dcaf0" },
+                    { label: "Delta Carga Efetiva", value: fmtSignedRate(dSum.deltaRate || 0), color: "#198754" }
+                ];
                 fw.Report.openQuickReport({
+                    id: "taxstudio_compare_report",
+                    company: "WebExTaxStudio",
+                    branch: brCtx,
+                    reportCode: "TAXSTUDIO-DIFF",
+                    user: "Comparador Diff",
+                    orientation: "LANDSCAPE",
                     title: "WebExTaxStudio - Comparador Diff de Cenarios",
                     subtitle: (snapA.label || "Cenario A") + " vs. " + (snapB.label || "Cenario B"),
-                    columns: [
-                        { field: "status", title: "Status" },
-                        { field: "origem", title: "Origem" },
-                        { field: "item", title: "Item" },
-                        { field: "codigo", title: "Tributo" },
-                        { field: "valorA", title: "Valor A (R$)", type: "N" },
-                        { field: "valorB", title: "Valor B (R$)", type: "N" },
-                        { field: "delta", title: "Delta (R$)", type: "N" }
-                    ],
-                    rows: rows
+                    footerText: "Comparativo Read-Only Cen. A (Base) vs. Cen. B (Comparado) - WebExTaxStudio.",
+                    summary: cmpSummary,
+                    kpis: cmpSummary,
+                    columns: cmpCols,
+                    rows: rows,
+                    sections: [
+                        {
+                            title: "Comparativo de Tributos (Cenario A vs. Cenario B)",
+                            columns: cmpCols,
+                            rows: rows
+                        }
+                    ]
                 });
             } else {
                 copyCurrentDiff();
@@ -808,9 +1207,19 @@
             var envelope = parseResponseEnvelope(rawContent);
             var reqId = envelope && envelope.requestId;
             if (reqId && pending.has(reqId)) {
-                var resolver = pending.get(reqId);
+                var entry = pending.get(reqId);
                 pending.delete(reqId);
-                resolver(envelope);
+                if (entry.softTimer) { clearTimeout(entry.softTimer); }
+                if (entry.hardTimer) { clearTimeout(entry.hardTimer); }
+                inFlightCount = Math.max(0, inFlightCount - 1);
+                entry.resolve(envelope);
+            } else if (reqId && timedOutReqs.has(reqId)) {
+                var lateAction = timedOutReqs.get(reqId);
+                timedOutReqs.delete(reqId);
+                if (lateAction === ACT_SIMULATE && envelope && envelope.ok && envelope.data) {
+                    renderSimulation(envelope);
+                    pushCenterMessage("info", "Simulacao tardia concluida pelo Protheus e aplicada na tela.", false);
+                }
             }
         }
 
@@ -822,7 +1231,13 @@
         }
 
         function send(action, params) {
-            var payload = buildRequestPayload(action, params);
+            var timeoutMs = resolveTimeoutMs(action, params);
+            var cleanParams = params || {};
+            if (cleanParams._timeoutMs !== undefined) {
+                cleanParams = Object.assign({}, cleanParams);
+                delete cleanParams._timeoutMs;
+            }
+            var payload = buildRequestPayload(action, cleanParams);
             return new Promise(function (resolve) {
                 if (!bridge || typeof bridge.send !== "function") {
                     resolve({
@@ -833,7 +1248,41 @@
                     });
                     return;
                 }
-                pending.set(payload.requestId, resolve);
+                inFlightCount += 1;
+                var entry = { resolve: resolve, softTimer: null, hardTimer: null, action: payload.action };
+                if (timeoutMs >= 15000 && (payload.action === ACT_SIMULATE || payload.action === "compare")) {
+                    var softMs = Math.min(10000, Math.floor(timeoutMs / 3));
+                    entry.softTimer = setTimeout(function () {
+                        if (pending.has(payload.requestId)) {
+                            pushCenterMessage("info", "Calculo fiscal em andamento no Protheus (MATXFIS/FISA170)... aguarde.", false);
+                        }
+                    }, softMs);
+                }
+                entry.hardTimer = setTimeout(function () {
+                    if (!pending.has(payload.requestId)) {
+                        return;
+                    }
+                    pending.delete(payload.requestId);
+                    if (entry.softTimer) { clearTimeout(entry.softTimer); }
+                    inFlightCount = Math.max(0, inFlightCount - 1);
+                    timedOutReqs.set(payload.requestId, payload.action);
+                    if (timedOutReqs.size > 20) {
+                        var firstKey = timedOutReqs.keys().next().value;
+                        timedOutReqs.delete(firstKey);
+                    }
+                    var secs = Math.round(timeoutMs / 1000);
+                    resolve({
+                        requestId: payload.requestId,
+                        action: payload.action,
+                        ok: false,
+                        error: {
+                            code: "TIMEOUT",
+                            timeoutMs: timeoutMs,
+                            message: "Tempo limite atingido (" + secs + "s) aguardando resposta do Protheus para '" + payload.action + "'."
+                        }
+                    });
+                }, timeoutMs);
+                pending.set(payload.requestId, entry);
                 bridge.send(EVT_REQUEST, JSON.stringify(payload));
             });
         }
@@ -1156,7 +1605,13 @@
                 unsubscribe();
                 unsubscribe = null;
             }
+            pending.forEach(function (entry) {
+                if (entry && entry.softTimer) { clearTimeout(entry.softTimer); }
+                if (entry && entry.hardTimer) { clearTimeout(entry.hardTimer); }
+            });
             pending.clear();
+            timedOutReqs.clear();
+            inFlightCount = 0;
         }
 
         attachBridge();
@@ -1179,7 +1634,10 @@
             openMemoryModal: openMemoryModal,
             toggleMemoryExpand: toggleMemoryExpand,
             openSimulationReport: openSimulationReport,
+            openSimulationCarousel: openSimulationCarousel,
+            downloadEvidenceZip: downloadEvidenceZip,
             openCompareReport: openCompareReport,
+            setAuditBatchData: function (auditData) { lastAuditData = auditData || null; },
             closeMemoryModal: closeMemoryModal,
             copyCurrentMemory: copyCurrentMemory,
             destroy: destroy
@@ -1427,14 +1885,69 @@
             });
         }
 
+        var dynTabs = doc.querySelectorAll(".taxstudio-dyn-tab");
+        var paneMap = {
+            rule: doc.getElementById("taxstudio-dyn-pane-rule"),
+            sb1: doc.getElementById("taxstudio-dyn-pane-sb1"),
+            invoice: doc.getElementById("taxstudio-dyn-pane-invoice"),
+            audit: doc.getElementById("taxstudio-dyn-pane-audit")
+        };
+        dynTabs.forEach(function (tabBtn) {
+            tabBtn.addEventListener("click", function () {
+                var key = tabBtn.getAttribute("data-dyn-tab") || "rule";
+                dynTabs.forEach(function (b) { b.classList.toggle("active", b === tabBtn); });
+                Object.keys(paneMap).forEach(function (k) {
+                    if (paneMap[k]) {
+                        paneMap[k].classList.toggle("d-none", k !== key);
+                    }
+                });
+            });
+        });
+
+        function setFv(field, val) {
+            var el = doc.querySelector('[data-fwwebex-fv-field="' + field + '"]');
+            if (el && val !== undefined && val !== null) {
+                el.value = String(val);
+                el.dispatchEvent(new Event("change", { bubbles: true }));
+            }
+        }
+
+        function refreshItemsGridUi() {
+            var refreshBtn = doc.querySelector("#taxstudio-playground-panel [data-fwwebex-browse-refresh]");
+            if (refreshBtn && typeof refreshBtn.click === "function") {
+                refreshBtn.click();
+            }
+        }
+
+        function readHeaderContext() {
+            var brInp = doc.querySelector('[data-fwwebex-fv-field="T_FILIAL"]');
+            var opSel = doc.querySelector('[data-fwwebex-fv-field="T_OPTYPE"]');
+            var dtSel = doc.querySelector('[data-fwwebex-fv-field="T_TIPONF"]');
+            var dtInp = doc.querySelector('[data-fwwebex-fv-field="T_DATA"]');
+            var partInp = doc.querySelector('[data-fwwebex-fv-field="T_PART"]');
+            var lojaInp = doc.querySelector('[data-fwwebex-fv-field="T_LOJA"]');
+            var ufInp = doc.querySelector('[data-fwwebex-fv-field="T_UFOVER"]');
+            var ncmInp = doc.querySelector('[data-fwwebex-fv-field="T_NCMOVER"]');
+            return {
+                branch: brInp ? brInp.value : "",
+                operationType: opSel ? opSel.value : "E",
+                docType: dtSel ? dtSel.value : "N",
+                referenceDate: dtInp ? dtInp.value : "",
+                participantCode: partInp ? String(partInp.value || "").trim() : "",
+                participantStore: lojaInp ? String(lojaInp.value || "01").trim() : "01",
+                stateOverride: ufInp ? String(ufInp.value || "").toUpperCase() : "",
+                ncmOverride: ncmInp ? String(ncmInp.value || "").trim() : ""
+            };
+        }
+
+        // Tab 1: Por Regra F2B (LINKED / UNLINKED / BOTH)
         var btnSeedRule = doc.getElementById("taxstudio-btn-seed-rule");
         if (btnSeedRule) {
             btnSeedRule.addEventListener("click", function () {
                 var ruleInp = doc.getElementById("tax-dyn-rule");
                 var modeSel = doc.getElementById("tax-dyn-prodmode");
                 var prodInp = doc.getElementById("tax-dyn-prod");
-                var opSel = doc.querySelector('[data-fwwebex-fv-field="T_OPTYPE"]');
-                var dtSel = doc.querySelector('[data-fwwebex-fv-field="T_TIPONF"]');
+                var hdr = readHeaderContext();
                 var ruleCode = ruleInp ? String(ruleInp.value || "").trim().toUpperCase() : "";
                 if (!ruleCode) {
                     client.pushCenterMessage("warning", "Informe ou selecione (F3) uma Regra F2B.", false);
@@ -1442,10 +1955,11 @@
                 }
                 client.send("seed", {
                     ruleCode: ruleCode,
-                    productMode: modeSel ? modeSel.value : "LINKED",
+                    productMode: modeSel ? modeSel.value : "BOTH",
                     customProduct: prodInp ? String(prodInp.value || "").trim() : "",
-                    operationType: opSel ? opSel.value : "E",
-                    docType: dtSel ? dtSel.value : "N"
+                    operationType: hdr.operationType,
+                    docType: hdr.docType,
+                    maxItems: 6
                 }).then(function (env) {
                     if (!env || !env.ok || !env.data || !env.data.ok) {
                         var msg = (env && env.data && env.data.message) || (env && env.error && env.error.message) || "Nao foi possivel montar o cenario pela regra.";
@@ -1453,34 +1967,28 @@
                         return;
                     }
                     var d = env.data;
-                    function setFv(field, val) {
-                        var el = doc.querySelector('[data-fwwebex-fv-field="' + field + '"]');
-                        if (el && val !== undefined && val !== null) {
-                            el.value = String(val);
-                            el.dispatchEvent(new Event("change", { bubbles: true }));
-                        }
-                    }
                     setFv("T_OPTYPE", d.operationType);
                     setFv("T_TIPONF", d.docType);
                     setFv("T_PART", d.participantCode);
                     setFv("T_LOJA", d.participantStore);
                     setFv("T_TIPOCLI", d.participantType);
                     setFv("T_PARTNOM", d.participantName);
-
-                    var brInp = doc.querySelector('[data-fwwebex-fv-field="T_FILIAL"]');
-                    var ufInp = doc.querySelector('[data-fwwebex-fv-field="T_UFOVER"]');
-                    var ncmInp = doc.querySelector('[data-fwwebex-fv-field="T_NCMOVER"]');
+                    if (d.suggestedState) {
+                        setFv("T_UFOVER", d.suggestedState);
+                    }
+                    refreshItemsGridUi();
                     client.pushCenterMessage("info", d.message, false);
+                    var curHdr = readHeaderContext();
                     client.simulate({
-                        branch: brInp ? brInp.value : "",
+                        branch: curHdr.branch,
                         operationType: d.operationType,
                         docType: d.docType,
                         referenceDate: d.referenceDate,
                         participantCode: d.participantCode,
                         participantStore: d.participantStore,
                         overrides: {
-                            state: ufInp ? String(ufInp.value || "").toUpperCase() : "",
-                            ncm: ncmInp ? String(ncmInp.value || "").trim() : ""
+                            state: d.suggestedState || curHdr.stateOverride,
+                            ncm: curHdr.ncmOverride
                         },
                         items: d.items || []
                     });
@@ -1488,47 +1996,142 @@
             });
         }
 
+        // Tab 2: Lote Cadastro (SB1) / CSV
         var btnBatch = doc.getElementById("taxstudio-btn-load-batch");
         if (btnBatch) {
             btnBatch.addEventListener("click", function () {
-                var prodsInp = doc.getElementById("tax-dyn-batch-prods");
-                var tesInp = doc.getElementById("tax-dyn-batch-tes");
-                var cfopInp = doc.getElementById("tax-dyn-batch-cfop");
-                var raw = prodsInp ? String(prodsInp.value || "").trim() : "";
-                var codes = raw ? raw.split(/[,;\s]+/).filter(Boolean) : [];
-                var tes = tesInp ? String(tesInp.value || "").trim().toUpperCase() : "";
-                var cfop = cfopInp ? String(cfopInp.value || "").trim().toUpperCase() : "";
-                if (!codes.length) {
-                    client.pushCenterMessage("warning", "Informe ao menos um codigo de produto separado por virgula (ex: PROD01, PROD02).", false);
-                    return;
-                }
-                var brInp = doc.querySelector('[data-fwwebex-fv-field="T_FILIAL"]');
-                var opSel = doc.querySelector('[data-fwwebex-fv-field="T_OPTYPE"]');
-                var dtSel = doc.querySelector('[data-fwwebex-fv-field="T_TIPONF"]');
-                var dtInp = doc.querySelector('[data-fwwebex-fv-field="T_DATA"]');
-                var partInp = doc.querySelector('[data-fwwebex-fv-field="T_PART"]');
-                var lojaInp = doc.querySelector('[data-fwwebex-fv-field="T_LOJA"]');
-                var ufInp = doc.querySelector('[data-fwwebex-fv-field="T_UFOVER"]');
-                var ncmInp = doc.querySelector('[data-fwwebex-fv-field="T_NCMOVER"]');
-                if (!partInp || !String(partInp.value || "").trim()) {
+                var hdr = readHeaderContext();
+                if (!hdr.participantCode) {
                     client.pushCenterMessage("warning", "Informe o Cliente / Fornecedor no Cabecalho antes de simular o lote.", false);
                     return;
                 }
-                var items = codes.map(function (c) {
-                    return { productCode: c, tes: tes, cfop: cfop, quantity: 1, unitPrice: 1000 };
+                var ncmInp = doc.getElementById("tax-dyn-sb1-ncm");
+                var grpInp = doc.getElementById("tax-dyn-sb1-group");
+                var typInp = doc.getElementById("tax-dyn-sb1-type");
+                var orgInp = doc.getElementById("tax-dyn-sb1-origin");
+                var limSel = doc.getElementById("tax-dyn-sb1-limit");
+                var prodsInp = doc.getElementById("tax-dyn-batch-prods");
+                var tesInp = doc.getElementById("tax-dyn-batch-tes");
+                var cfopInp = doc.getElementById("tax-dyn-batch-cfop");
+                client.send(ACT_BATCH, {
+                    mode: "sb1",
+                    operationType: hdr.operationType,
+                    ncm: ncmInp ? String(ncmInp.value || "").trim() : "",
+                    group: grpInp ? String(grpInp.value || "").trim().toUpperCase() : "",
+                    type: typInp ? String(typInp.value || "").trim().toUpperCase() : "",
+                    origin: orgInp ? String(orgInp.value || "").trim().toUpperCase() : "",
+                    limit: limSel ? Number(limSel.value || 10) : 10,
+                    tes: tesInp ? String(tesInp.value || "").trim().toUpperCase() : "",
+                    cfop: cfopInp ? String(cfopInp.value || "").trim().toUpperCase() : "",
+                    productCodes: prodsInp ? String(prodsInp.value || "").trim() : ""
+                }).then(function (env) {
+                    if (!env || !env.ok || !env.data || !env.data.ok) {
+                        var msg = (env && env.data && env.data.message) || (env && env.error && env.error.message) || "Nao foi possivel montar o lote SB1.";
+                        client.pushCenterMessage("warning", msg, false);
+                        return;
+                    }
+                    var d = env.data;
+                    refreshItemsGridUi();
+                    client.pushCenterMessage("info", d.message, false);
+                    client.simulate({
+                        branch: hdr.branch,
+                        operationType: hdr.operationType,
+                        docType: hdr.docType,
+                        referenceDate: hdr.referenceDate,
+                        participantCode: hdr.participantCode,
+                        participantStore: hdr.participantStore,
+                        overrides: {
+                            state: hdr.stateOverride,
+                            ncm: hdr.ncmOverride
+                        },
+                        items: d.items || []
+                    });
                 });
-                client.simulate({
-                    branch: brInp ? brInp.value : "",
+            });
+        }
+
+        // Tab 3: Clonar NF Real (SF1/SD1 ou SF2/SD2) - 100% Read-Only
+        var btnCloneInv = doc.getElementById("taxstudio-btn-clone-inv");
+        if (btnCloneInv) {
+            btnCloneInv.addEventListener("click", function () {
+                var opSel = doc.getElementById("tax-dyn-inv-op");
+                var docInp = doc.getElementById("tax-dyn-inv-doc");
+                var serInp = doc.getElementById("tax-dyn-inv-serie");
+                var docNum = docInp ? String(docInp.value || "").trim() : "";
+                if (!docNum) {
+                    client.pushCenterMessage("warning", "Informe o numero da Nota Fiscal para clonar.", false);
+                    return;
+                }
+                client.send(ACT_BATCH, {
+                    mode: "invoice",
                     operationType: opSel ? opSel.value : "E",
-                    docType: dtSel ? dtSel.value : "N",
-                    referenceDate: dtInp ? dtInp.value : "",
-                    participantCode: String(partInp.value || "").trim(),
-                    participantStore: lojaInp ? String(lojaInp.value || "01").trim() : "01",
-                    overrides: {
-                        state: ufInp ? String(ufInp.value || "").toUpperCase() : "",
-                        ncm: ncmInp ? String(ncmInp.value || "").trim() : ""
-                    },
-                    items: items
+                    doc: docNum,
+                    serie: serInp ? String(serInp.value || "").trim() : ""
+                }).then(function (env) {
+                    if (!env || !env.ok || !env.data || !env.data.ok) {
+                        var msg = (env && env.data && env.data.message) || (env && env.error && env.error.message) || "Nao foi possivel clonar a NF.";
+                        client.pushCenterMessage("warning", msg, false);
+                        return;
+                    }
+                    var d = env.data;
+                    setFv("T_OPTYPE", d.operationType);
+                    setFv("T_TIPONF", d.docType);
+                    setFv("T_PART", d.participantCode);
+                    setFv("T_LOJA", d.participantStore);
+                    setFv("T_TIPOCLI", d.participantType);
+                    setFv("T_PARTNOM", d.participantName);
+                    refreshItemsGridUi();
+                    client.pushCenterMessage("info", d.message, false);
+                    var curHdr = readHeaderContext();
+                    client.simulate({
+                        branch: curHdr.branch,
+                        operationType: d.operationType,
+                        docType: d.docType,
+                        referenceDate: d.referenceDate,
+                        participantCode: d.participantCode,
+                        participantStore: d.participantStore,
+                        overrides: {
+                            state: curHdr.stateOverride,
+                            ncm: curHdr.ncmOverride
+                        },
+                        items: d.items || []
+                    });
+                });
+            });
+        }
+
+        // Tab 4: Auditoria de Cobertura F2B em Lote (Filial)
+        var btnAudit = doc.getElementById("taxstudio-btn-audit-rules");
+        var auditBox = doc.getElementById("taxstudio-audit-results");
+        if (btnAudit) {
+            btnAudit.addEventListener("click", function () {
+                var opSel = doc.getElementById("tax-dyn-audit-op");
+                var limSel = doc.getElementById("tax-dyn-audit-limit");
+                var fltInp = doc.getElementById("tax-dyn-audit-filter");
+                if (auditBox) {
+                    auditBox.classList.remove("d-none");
+                    auditBox.innerHTML = '<div class="text-muted small">Auditando regras F2B vigentes na filial (Read-Only)...</div>';
+                }
+                client.send(ACT_BATCH, {
+                    mode: "audit_rules",
+                    operationType: opSel ? opSel.value : "E",
+                    limit: limSel ? Number(limSel.value || 20) : 20,
+                    filter: fltInp ? String(fltInp.value || "").trim() : ""
+                }).then(function (env) {
+                    if (!env || !env.ok || !env.data || !env.data.ok) {
+                        var msg = (env && env.data && env.data.message) || (env && env.error && env.error.message) || "Falha na auditoria em lote F2B.";
+                        client.pushCenterMessage("warning", msg, false);
+                        if (auditBox) {
+                            auditBox.innerHTML = '<div class="text-warning small">' + getSafe().escHtml(msg) + "</div>";
+                        }
+                        return;
+                    }
+                    client.setAuditBatchData(env.data);
+                    if (auditBox) {
+                        auditBox.classList.remove("d-none");
+                        auditBox.innerHTML = renderAuditBatchHtml(env.data);
+                    }
+                    client.pushCenterMessage("success", env.data.message || "Auditoria F2B concluida.", false);
                 });
             });
         }
@@ -1671,6 +2274,10 @@
         if (btnExpandMem) { btnExpandMem.addEventListener("click", function () { client.toggleMemoryExpand(); }); }
         var btnRepSim = doc.getElementById("taxstudio-btn-report-sim");
         if (btnRepSim) { btnRepSim.addEventListener("click", function () { client.openSimulationReport(); }); }
+        var btnCarSim = doc.getElementById("taxstudio-btn-carousel-sim");
+        if (btnCarSim) { btnCarSim.addEventListener("click", function () { client.openSimulationCarousel(); }); }
+        var btnZipSim = doc.getElementById("taxstudio-btn-zip-sim");
+        if (btnZipSim) { btnZipSim.addEventListener("click", function () { client.downloadEvidenceZip(); }); }
         var btnRepDiff = doc.getElementById("taxstudio-btn-report-diff");
         if (btnRepDiff) { btnRepDiff.addEventListener("click", function () { client.openCompareReport(); }); }
         var btnCloseMem = doc.getElementById("taxstudio-btn-close-memory");
@@ -1730,7 +2337,9 @@
         EVT_RESPONSE: EVT_RESPONSE,
         ACT_HEALTH: ACT_HEALTH,
         ACT_SIMULATE: ACT_SIMULATE,
+        ACT_BATCH: ACT_BATCH,
         resolveParticipantSource: resolveParticipantSource,
+        resolveTimeoutMs: resolveTimeoutMs,
         buildRequestPayload: buildRequestPayload,
         parseResponseEnvelope: parseResponseEnvelope,
         renderEnvHtml: renderEnvHtml,
@@ -1744,6 +2353,9 @@
         buildCompareMarkdown: buildCompareMarkdown,
         renderMemoryModalHtml: renderMemoryModalHtml,
         buildMemoryMarkdown: buildMemoryMarkdown,
+        renderAuditBatchHtml: renderAuditBatchHtml,
+        buildSimulationReportConfig: buildSimulationReportConfig,
+        buildEvidencePackageFiles: buildEvidencePackageFiles,
         createClient: createClient,
         boot: boot
     };

@@ -2,7 +2,7 @@
 
 > **Emulador, Raio-X e Laboratório Visual para o Configurador de Tributos do TOTVS Protheus**, construído como aplicativo standalone sobre o framework **[FWWebEx](https://github.com/DNATechByNaldoDJ/fw.webex)**.
 
-![Status](https://img.shields.io/badge/status-v0.1.0--alpha.16%20%2F%20Fases%200--4-blue)
+![Status](https://img.shields.io/badge/status-v0.2.0%20%2F%20Fases%200--4-blue)
 ![Platform](https://img.shields.io/badge/platform-TOTVS%20Protheus%20(TLPP%20%2F%20AdvPL)-blue)
 ![Dependency](https://img.shields.io/badge/dependency-FWWebEx%20%3E%3D%2021.3.1-informational)
 ![License](https://img.shields.io/badge/license-MIT-green)
@@ -31,7 +31,7 @@ O **WebExTaxStudio** resolve essa dor oferecendo uma interface web interativa (s
 
 Embora `fw.webex` e `fw.webex.tax.studio` fiquem em **repositórios Git separados**, ambos são compilados no **mesmo RPO** (ou com o RPO do `FWWebEx` visível na cadeia `RpoCustom`):
 
-1. **Pré-requisito obrigatório (`FWWebEx >= v21.3.1`):** compile primeiro todos os fontes e resources do **[FWWebEx](https://github.com/DNATechByNaldoDJ/fw.webex)** no RPO — em especial `src/fw.webex/contrib/fw.webex.totvs.features/fw.webex.totvs.feature.app.runner.tlpp` (`FWWebEx.WebExAppRunner`) e `src/fw.webex/contrib/fw.webex.totvs.features/fw.webex.totvs.feature.custom.dispatcher.tlpp` (`WebExCustomDispatcher`).
+1. **Pré-requisito obrigatório (`FWWebEx >= v22.1.1.8.1`):** compile primeiro todos os fontes e resources do **[FWWebEx](https://github.com/DNATechByNaldoDJ/fw.webex)** no RPO — em especial `src/fw.webex/contrib/fw.webex.totvs.features/fw.webex.totvs.feature.app.runner.tlpp` (`FWWebEx.WebExAppRunner`) e `src/fw.webex/contrib/fw.webex.totvs.features/fw.webex.totvs.feature.custom.dispatcher.tlpp` (`WebExCustomDispatcher`).
 2. **Includes:** adicione **ambas** as pastas de headers no path de includes do compilador:
    - `<caminho>/fw.webex/include`
    - `<caminho>/fw.webex.tax.studio/include`

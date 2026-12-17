@@ -13,6 +13,8 @@ using namespace FWWebEx.TaxStudio
     WebExTaxStudioApp
     Bootstrap enxuto da aplicacao standalone MVC sobre WebExAppRunner.
 */
+static __oTaxStudioCtrl := NIL as object
+
 class WebExTaxStudioApp
 
     static method Run() as logical
@@ -42,6 +44,7 @@ static method Run() class WebExTaxStudioApp
 
     WebExAppRunner():Run(bBuilder, FWWEBEX_TAX_STUDIO_APP_TITLE, lPrepEnv, jRoutes)
 
+    __oTaxStudioCtrl := NIL
     if (!Empty(cOrigFil))
         WebExBranchHelper():ChangeFilAnt(cOrigFil, .F.)
     endif
@@ -55,8 +58,9 @@ static method BuildPage() class WebExTaxStudioApp
     local oPage       as object
     local oView       as object
 
-    oController := WebExTaxStudioController():New()
-    oView       := oController:GetView()
+    oController      := WebExTaxStudioController():New()
+    __oTaxStudioCtrl := oController
+    oView            := oController:GetView()
 
     BEGIN FWWEBEX oPage CLASS WebExPage ARGS FWWEBEX_TAX_STUDIO_APP_TITLE
         WITH WEBEXOBJECT CLASS WebExBody
@@ -78,6 +82,13 @@ static method HandleRoute(jRequest) class WebExTaxStudioApp
 
     oDispatcher := WebExTaxStudioDispatcher():New()
     jResp       := oDispatcher:Dispatch(jRequest)
+
+    if (ValType(__oTaxStudioCtrl) == "O" .and. ValType(jResp) == "J" .and. jResp["ok"] .and. ;
+        ValType(jResp["data"]) == "J" .and. jResp["data"]:HasProperty("items") .and. ;
+        ValType(jResp["data"]["items"]) == "A" .and. Len(jResp["data"]["items"]) > 0 .and. ;
+        (jResp["action"] == FWWEBEX_TAX_STUDIO_ACT_SEED .or. jResp["action"] == FWWEBEX_TAX_STUDIO_ACT_BATCH))
+        __oTaxStudioCtrl:SyncGridFromPayload(jResp["data"]["items"])
+    endif
 
     FreeObj(@oDispatcher)
 return(jResp)

@@ -65,7 +65,9 @@ return(cRespStr)
 method Dispatch(jRequest) class WebExTaxStudioDispatcher
 
     local cAction as character
+    local cMode   as character
     local cReqId  as character
+    local nMaxItm as numeric
     local jData   as json
     local jParams as json
     local jResp   as json
@@ -110,8 +112,23 @@ method Dispatch(jRequest) class WebExTaxStudioDispatcher
 
             case cAction == FWWEBEX_TAX_STUDIO_ACT_SEED
                 oSeeder := WebExTaxScenarioBuilder():New()
-                jData   := oSeeder:BuildFromRule(jParams["ruleCode"], jParams["productMode"], jParams["customProduct"], jParams["operationType"], jParams["docType"])
+                nMaxItm := iif(jParams:HasProperty("maxItems") .and. ValType(jParams["maxItems"]) == "N", jParams["maxItems"], 6)
+                jData   := oSeeder:BuildFromRule(jParams["ruleCode"], jParams["productMode"], jParams["customProduct"], jParams["operationType"], jParams["docType"], nMaxItm)
                 jResp   := self:BuildSuccess(cReqId, cAction, jData)
+                FreeObj(@oSeeder)
+
+            case cAction == FWWEBEX_TAX_STUDIO_ACT_BATCH
+                oSeeder := WebExTaxScenarioBuilder():New()
+                cMode   := Lower(AllTrim(self:SafeStr(jParams["mode"])))
+                do case
+                    case cMode == "invoice"
+                        jData := oSeeder:BuildBatchFromInvoice(jParams)
+                    case cMode == "audit_rules"
+                        jData := oSeeder:BuildRulesAuditBatch(jParams)
+                    otherwise
+                        jData := oSeeder:BuildBatchFromSB1(jParams)
+                endcase
+                jResp := self:BuildSuccess(cReqId, cAction, jData)
                 FreeObj(@oSeeder)
 
             otherwise

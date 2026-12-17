@@ -30,6 +30,7 @@ class WebExTaxStudioController
     public method OnFormCommit(oFV as object, jVals as json, nOp as numeric) as json
     public method OnBuildFromRule(oFV as object, jParams as json) as json
     public method OnLoadBatchProducts(jParams as json) as json
+    public method SyncGridFromPayload(aItems as array) as logical
     public method Clean() as variant
 
 endclass
@@ -167,6 +168,20 @@ method OnLoadBatchProducts(jParams) class WebExTaxStudioController
         ::oView:RefreshItemsGrid(::oModel:GetItems())
     endif
 return(jRes)
+
+method SyncGridFromPayload(aItems) class WebExTaxStudioController
+    local lOk as logical
+
+    paramtype 1 var aItems as array optional default {}
+
+    lOk := .F.
+    if (ValType(::oModel) == "O")
+        lOk := ::oModel:SyncItemsFromPayload(aItems)
+        if (lOk .and. ValType(::oView) == "O")
+            ::oView:RefreshItemsGrid(::oModel:GetItems())
+        endif
+    endif
+return(lOk)
 
 method Clean() class WebExTaxStudioController
     local nI   as numeric

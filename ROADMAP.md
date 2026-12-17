@@ -26,7 +26,7 @@
 
 ## Fase 4 — Comparador (Diff Tributário) & Evidências
 - [x] Conectar ação `compare` (`WebExTaxComparator`) e aba **Comparador Diff** (Cenário A vs. Cenário B)
-- [ ] Exportação de **Pacote de Evidência** via `WebExReport` (PDF vetorial, `.xlsx`, Carrossel) e `WebExFileConverter` (`.ZIP` offline)
+- [x] Exportação de **Pacote de Evidência** via `WebExReport` (PDF vetorial, `.xlsx`, Carrossel) e `WebExFileConverter` (`.ZIP` offline)
 
 ## Fase 5 — Maturidade & Abertura Pública
 - [ ] Testes automatizados de regressão de payloads e cenários fiscais

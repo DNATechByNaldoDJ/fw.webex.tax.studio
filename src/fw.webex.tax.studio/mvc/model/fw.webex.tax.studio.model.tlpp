@@ -27,6 +27,7 @@ class WebExTaxStudioModel
     public method RemoveItem(cItem as character) as json
     public method ApplyRuleScenario(cRuleCode as character, cProdMode as character, cCustomProd as character, cOpType as character, cDocType as character) as json
     public method ApplyBatchProducts(cProdList as character, cTES as character, cCFOP as character, nQty as numeric, nPrice as numeric) as json
+    public method SyncItemsFromPayload(aItems as array) as logical
     public method RunSimulation(jHeaderVals as json) as json
     public method Clean() as variant
 
@@ -567,6 +568,48 @@ method RunSimulation(jHeaderVals) class WebExTaxStudioModel
     FreeObj(@jParams)
     FreeObj(@jOver)
 return(jRes)
+
+method SyncItemsFromPayload(aItems) class WebExTaxStudioModel
+    local jIt as json
+    local nI  as numeric
+    local nPr as numeric
+    local nQt as numeric
+    local nTo as numeric
+
+    paramtype 1 var aItems as array optional default {}
+
+    if (Len(aItems) == 0)
+        return(.F.)
+    endif
+
+    aSize(::aItemsBuf, 0)
+    for nI := 1 to Len(aItems)
+        jIt := aItems[nI]
+        if (ValType(jIt) == "J")
+            nQt := Max(0.01, ::ParseNum(iif(jIt:HasProperty("quantity"), jIt["quantity"], 1), 1))
+            nPr := Max(0, ::ParseNum(iif(jIt:HasProperty("unitPrice"), jIt["unitPrice"], 0), 0))
+            nTo := iif(jIt:HasProperty("total") .and. ::ParseNum(jIt["total"], 0) > 0, ::ParseNum(jIt["total"], 0), Round(nQt * nPr, 2))
+            aAdd(::aItemsBuf, { ;
+                StrZero(nI, 2), ;
+                AllTrim(cValToChar(iif(jIt:HasProperty("productCode"), jIt["productCode"], ""))), ;
+                AllTrim(cValToChar(iif(jIt:HasProperty("productDesc"), jIt["productDesc"], ""))), ;
+                AllTrim(cValToChar(iif(jIt:HasProperty("tes"), jIt["tes"], ""))), ;
+                AllTrim(cValToChar(iif(jIt:HasProperty("cfop"), jIt["cfop"], ""))), ;
+                nQt, ;
+                nPr, ;
+                nTo, ;
+                ::ParseNum(iif(jIt:HasProperty("freight"), jIt["freight"], 0), 0), ;
+                ::ParseNum(iif(jIt:HasProperty("insurance"), jIt["insurance"], 0), 0), ;
+                ::ParseNum(iif(jIt:HasProperty("discount"), jIt["discount"], 0), 0) ;
+            })
+        endif
+    next nI
+
+    if (Len(::aItemsBuf) == 0)
+        aAdd(::aItemsBuf, {"01", "", "", "", "", 1, 1000.00, 1000.00, 0.00, 0.00, 0.00})
+        return(.F.)
+    endif
+return(.T.)
 
 method Clean() class WebExTaxStudioModel
     if (ValType(::aItemsBuf) == "A")

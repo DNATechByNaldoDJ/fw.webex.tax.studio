@@ -89,10 +89,12 @@ method CheckTables() class WebExTaxStudioHealth
         {"SA2", "Fornecedores"}, ;
         {"SF4", "TES (Legado)"}, ;
         {"F2B", "Regras de Tributos (FISA170)"}, ;
-        {"F20", "Perfis Origem/Destino"}, ;
-        {"F21", "Perfis de Participantes"}, ;
-        {"F22", "Perfis de Produtos"}, ;
+        {"F20", "Cabecalho de Perfis"}, ;
+        {"F21", "Perfis Origem/Destino"}, ;
+        {"F22", "Perfis de Participantes"}, ;
         {"F23", "Perfis de Operacao"}, ;
+        {"F24", "Perfis de Produtos"}, ;
+        {"F25", "Perfis de Origem de Produtos"}, ;
         {"F27", "Regras de Base de Calculo"}, ;
         {"F28", "Regras de Aliquota"}, ;
         {"CIN", "Formulas do Configurador"}, ;
@@ -127,7 +129,7 @@ method CheckFunctions() class WebExTaxStudioHealth
     local nI      as numeric
 
     aResult := {}
-    aNames  := { "MaFisIni", "MaFisAdd", "MaFisAlt", "MaFisRet", "MaFisEnd", "SaveInter", "RestInter" }
+    aNames  := { "MaFisIni", "MaFisAdd", "MaFisAlt", "MaFisRet", "MaFisEnd", "MaFisRelImp", "MaFisFound", "MaFisSave", "MaFisRestore", "SaveInter", "RestInter" }
 
     for nI := 1 to Len(aNames)
         cFunc  := aNames[nI]

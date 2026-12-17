@@ -1,0 +1,121 @@
+/* Encoding: UTF-8 (No BOM)  Notation (in 5th column):
+     * Change  ! Fix  % Optimize  + Add  - Remove  ; Comment
+   Entries may not always be in chronological/commit order.
+   See license at the end of file.
+   (Get-Date).ToUniversalTime().ToString("yyyy-MM-dd HH:mm")+" UTC naldodj (Release fw.webex.tax.studio-v0.2.0)"
+ */
+
+2026-12-17 11:10 UTC naldodj (Release v0.2.0: Hardening Fiscal MATXFIS/FISA170, Relatorio Consolidado & Gerador em Lote TaxStudio)
+  Release fw.webex.tax.studio-v0.2.0 (Dependencia minima: FWWebEx >= fw.webex-v2026.12.17-22.1.1.8.1)
+
+  - Hardening Fiscal MATXFIS / FISA170 (100% Read-Only Dry-Run):
+    ! Fixed src/fw.webex.tax.studio/engine/fw.webex.tax.studio.dryrun.tlpp:
+      + Whitelist dinamica de referencias via MaFisRelImp("", {"SF1","SD1","SF2","SD2","SC5","SC6"}) antes de MaFisRet()
+        evitando Final("ERRO MATXFIS - Referencia de imposto invalida") (ex.: IT_BASEII/IT_ALIQII)
+      + NF_TOTAL real do MATXFIS (evitando dupla contagem de tributos por dentro), despesas acessorias (IT_DESPESA),
+        FECP (ICMS/ST/DIFAL), II (IT_VALII), ICMS-DES e segregacao de retencoes (IRRF/CSLL/INSS/PIS-RET/COFINS-RET)
+      + Metricas de execucao (metrics.elapsedMs)
+    ! Fixed src/fw.webex.tax.studio/engine/fw.webex.tax.studio.auditor.tlpp:
+      + Mantem regras F2B Aprovadas ("2") e Em Teste ("1"), ignorando apenas historico (F2B_ALTERA == "1")
+      + Filtro F22_TPPART (Cliente vs. Fornecedor), UF da filial via FWSM0Util M0_ESTENT e perfil de atributos F25
+      + Otimizacao com SELECT COUNT(*) AS QTD + cache em memoria por perfil (F21-F25)
+    * Updated src/fw.webex.tax.studio/engine/fw.webex.tax.studio.health.tlpp:
+      + Validacao de MaFisRelImp, MaFisFound, MaFisSave, MaFisRestore e dicionario completo F20-F25
+
+  - Timeout Adaptativo & UX de Relatorio Consolidado:
+    * Updated src/fw.webex.tax.studio/mvc/view/fw.webex.tax.studio.view.tlpp e src/resource/js/fw.webex.tax.studio.js:
+      + Timeout adaptativo por acao/volume (30s health/seed, 90s..300s simulate/compare/batch) + SetSubmitTimeout(180000)
+      + Centralizacao no cabecalho principal: "Relatorio Consolidado", "Carrossel" e "Pacote .ZIP"
+        (removidos botoes duplicados das abas e oBrw:EnableReportPrint(.F.) na grade de itens)
+      + Injeccao direta de fw.webex.report.css, fw.webex.report.js e fw.webex.file.converter.js
+      ! Fixed formato de dados do FWWebEx.Report (rows como arrays posicionais Array<Array>, summary[] e metadados de cabecalho)
+      ! Fixed openCompareReport(), downloadEvidenceZip() e pushCenterMessage()
+
+  - Gerador Dinamico & Analise em Lote Profissional (Padrao TaxStudio):
+    * Rewritten src/fw.webex.tax.studio/engine/fw.webex.tax.studio.scenario.tlpp + include/fw.webex.tax.studio.th +
+      dispatcher.tlpp + app.tlpp + model.tlpp + controller.tlpp + view.tlpp + fw.webex.tax.studio.js:
+      + 4 sub-abas: (1) Por Regra F2B (com amostra Match + No-Match BOTH, F21_UFDEST, F22_TPPART, F2B_ALTERA/F2B_VIGFIM),
+        (2) Lote Cadastro SB1 / CSV (NCM, Grupo, Tipo, Origem, Limite 5..50, TES/CFOP/B1_PRV1),
+        (3) Clonar NF Real Read-Only (SF1/SD1 e SF2/SD2),
+        (4) Auditoria de Cobertura F2B da Filial (varredura em lote + 5a secao no Relatorio Consolidado)
+      + Sincronizacao automatica da grade de Itens (SyncItemsFromPayload / SyncGridFromPayload)
+
+  - Qualidade & Testes:
+    * Updated tests/tax-studio-runtime.test.mjs: 21/21 testes Node.js PASSED, 100% ASCII 7-bit, <= 4096 bytes/linha
+
+2026-12-16 23:30 UTC naldodj (Fase 4 Concluida: Pacote de Evidencia WebExReport, Carrossel Executivo & .ZIP Offline — v0.1.0-alpha.17)
+  Release fw.webex.tax.studio-v0.2.0-alpha.17 (Dependencia minima: FWWebEx >= v21.3.1)
+
+  - Fase 4 — Pacote de Evidencia Tributaria (WebExReport + WebExFileConverter):
+    * Updated src/fw.webex.tax.studio/mvc/view/fw.webex.tax.studio.view.tlpp:
+      + Declarados fw.webex.report.css e fw.webex.file.converter.js em GetRequiredResources()
+      + Novos botoes na aba Calculos: "Evidencia (Report)", "Carrossel" e "Pacote .ZIP"
+    * Updated src/resource/js/fw.webex.tax.studio.js:
+      + buildSimulationReportConfig(): relatorio multi-secao (Tributos, Matriz Produto x Origem, Raio-X F2B) + KPIs
+      + openSimulationCarousel(): apresentacao executiva via FWWebEx.Report.openCarousel()
+      + buildEvidencePackageFiles() & downloadEvidenceZip(): pacote .ZIP 100% offline via
+        FWWebEx.FileConverter.buildZipBytes() contendo MANIFEST.txt, simulacao.json,
+        tributos.csv, raiox_f2b.csv, memoria_calculo.md e comparativo_diff.md
+    * Updated tests/tax-studio-runtime.test.mjs e ROADMAP.md (Fase 4 100% concluida — 17/17 testes PASSED)
+
+2026-12-16 21:45 UTC naldodj (Aderencia 100% FWWebEx-First, Guardrails & Documentacao v0.1.0-alpha.16)
+  Release fw.webex.tax.studio-v0.2.0-alpha.16 (Dependencia minima: FWWebEx >= v21.3.1)
+
+  - Aderencia FWWebEx-First & Hardening:
+    ! Fixed src/fw.webex.tax.studio/mvc/view/fw.webex.tax.studio.view.tlpp:
+      * Migrado carregamento de CSS/JS para GetRequiredResources() nativo do FWWebEx
+      - Removidos SetCSS()/SetJS() inline e GetResourceContent() manual em BuildBody()
+    ! Fixed src/fw.webex.tax.studio/core/fw.webex.tax.studio.dispatcher.tlpp:
+      * Serializacao obrigatoria via WebExBrowseDispatcher():EncodeResponse(jResp)
+      * Limpeza explicita FreeObj(@oErr) em todos os blocos catch
+    ! Fixed src/fw.webex.tax.studio/engine/fw.webex.tax.studio.dryrun.tlpp e
+      src/fw.webex.tax.studio/engine/fw.webex.tax.studio.lookups.tlpp:
+      * Adicionado FreeObj(@oErr) em todos os blocos catch e conformidade estrita ASCII 7-bit
+    * Updated src/resource/js/fw.webex.tax.studio.js e src/resource/css/fw.webex.tax.studio.css:
+      * Delegacao de escaping HTML para FWWebEx.Safe.escapeHtml e 100% ASCII 7-bit
+    * Updated tests/tax-studio-runtime.test.mjs:
+      + Novos guardrails FWWebEx-First (15/15 testes Node.js PASSED)
+
+  - Documentacao & Padroes Oficiais:
+    + Added ChangeLog.txt no padrao oficial do repositorio FWWebEx
+    * Updated AGENTS.md e AGENTS.pt-BR.md:
+      * Formalizada ordem de compilacao no mesmo RPO (FWWebEx >= v21.3.1 +
+        fw.webex.totvs.feature.app.runner.tlpp antes do satelite)
+      * Formalizada ordem de namespace/using namespace antes de #include,
+        GetRequiredResources(), EncodeResponse(), FreeObj(@oErr), FWWebEx.Safe e MVC
+    * Updated README.md e docs/CONTRATO-PAYLOADS.md:
+      * Guia de compilacao multi-repo no mesmo RPO, diagnostico de WebExAppRunner
+        e documentacao completa da acao seed (health | simulate | explain | compare | seed)
+
+2026-12-16 12:00 UTC naldodj (Fase 1-4: Simulacao Dinamica F2B/Lote, Comparador Diff, Raio-X F2B, Arvore CIN & MVC — v0.1.0-alpha.16)
+  - Motor Fiscal Dry-Run Read-Only & Simulacao Dinamica:
+    + Added src/fw.webex.tax.studio/engine/fw.webex.tax.studio.dryrun.tlpp (WebExTaxDryRunEngine):
+      * Execucao 100% em memoria via MaFisIni(lTribGen=.T.)/MaFisAdd/MaFisRet/MaFisEnd
+        com SaveInter()/RestInter(), MaFisSave()/MaFisRestore(), GetArea()/RestArea(),
+        cFilAnt/dDataBase e teardown garantido em finally (zero gravacao em SC5/SC6/SF1/SD1/SF2/SD2/SF3/SFT/F2D/CJ3)
+    + Added src/fw.webex.tax.studio/engine/fw.webex.tax.studio.auditor.tlpp (WebExTaxMatchAuditor):
+      * Raio-X F2B com semaforo Match/No-Match/Parcial nos 5 portoes (Vigencia, F21, F22, F24, F23)
+    + Added src/fw.webex.tax.studio/engine/fw.webex.tax.studio.formula.tlpp (WebExTaxFormulaInspector):
+      * Memoria de Calculo, Arvore de Formulas (CIN/F27/F28), deteccao de efeito cascata e evidencia Markdown
+    + Added src/fw.webex.tax.studio/engine/fw.webex.tax.studio.comparator.tlpp (WebExTaxComparator):
+      * Comparador Diff lado a lado (Cenario A vs Cenario B) com KPIs de variacao e exportacao Markdown
+    + Added src/fw.webex.tax.studio/engine/fw.webex.tax.studio.scenario.tlpp (WebExTaxScenarioBuilder):
+      * Gerador dinamico (acao seed) por Regra F2B (Match/No-Match/Produto) e lote multi-produto
+    + Added src/fw.webex.tax.studio/engine/fw.webex.tax.studio.lookups.tlpp (WebExTaxStudioLookups):
+      * Consultas F3 reais via WebExLookup + TCSQLToArr (TAX_SA1, TAX_SA2, TAX_SB1, TAX_SF4, TAX_F2B)
+    + Added src/fw.webex.tax.studio/engine/fw.webex.tax.studio.health.tlpp (WebExTaxStudioHealth):
+      * Diagnostico Read-Only de ambiente Protheus, MATXFIS e tabelas fiscais
+
+  - Arquitetura MVC & Bootstrap FWWebEx:
+    + Added src/fw.webex.tax.studio/core/fw.webex.tax.studio.app.tlpp e fw.webex.tax.studio.app.run.tlpp:
+      * U_WebExTaxStudio() sobre WebExAppRunner():Run() e WebExCustomDispatcher
+    + Added src/fw.webex.tax.studio/mvc/model/fw.webex.tax.studio.model.tlpp (WebExTaxStudioModel)
+    + Added src/fw.webex.tax.studio/mvc/controller/fw.webex.tax.studio.controller.tlpp (WebExTaxStudioController)
+    + Added src/fw.webex.tax.studio/mvc/view/fw.webex.tax.studio.view.tlpp (WebExTaxStudioView):
+      * Composição 100% visual via DSL WITH WEBEXOBJECT (WebExFormView, WebExBrowse multi-item,
+        Arvore de Filiais SM0 via WebExBranchHelper, Central de Mensagens, Grade On/Off e Multi-Tema)
+
+/*
+ * Copyright (c) 2026 Marinaldo de Jesus (Naldo DJ) - DNA Tech
+ * Licensed under the MIT License (see LICENSE).
+ */

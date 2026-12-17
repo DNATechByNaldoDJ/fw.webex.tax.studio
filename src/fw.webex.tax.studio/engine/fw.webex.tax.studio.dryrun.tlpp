@@ -5,6 +5,8 @@ namespace FWWebEx.TaxStudio
 
 class WebExTaxDryRunEngine
 
+    private data jValidRefs as json
+
     public method New() as object
     public method Simulate(jParams as json) as json
 
@@ -14,6 +16,9 @@ class WebExTaxDryRunEngine
     private method AddTaxRow(aList as array, cOrigin as character, cCode as character, cDesc as character, nBase as numeric, nRate as numeric, nValue as numeric, jItemCtx as json, jMemory as json) as logical
     private method SafeStr(xVal as variant) as character
     private method SafeNum(xVal as variant, nDefault as numeric) as numeric
+    private method LoadValidFisRefs() as json
+    private method HasFisRef(cTag as character) as logical
+    private method SafeFisRet(nItem as numeric, cTag as character, xDefault as variant, lRequireDict as logical) as variant
     private method ParseDate(cDateStr as character, dFallback as date) as date
 
 endclass
@@ -83,6 +88,9 @@ method Simulate(jParams) class WebExTaxDryRunEngine
     local lUseFornec  as logical
     local nConfTot    as numeric
     local nDiscount   as numeric
+    local nExpenses   as numeric
+    local nNfTotal    as numeric
+    local nRetTot     as numeric
     local nEffRate    as numeric
     local nFreight    as numeric
     local nI          as numeric
@@ -96,6 +104,8 @@ method Simulate(jParams) class WebExTaxDryRunEngine
     local nMerchTot   as numeric
     local nPrice      as numeric
     local nQty        as numeric
+    local nElapsedSec as numeric
+    local nStartSec   as numeric
     local nTaxTot     as numeric
     local cNcmOver    as character
     local oAuditor    as object
@@ -118,10 +128,14 @@ method Simulate(jParams) class WebExTaxDryRunEngine
     nLegTot    := 0
     nConfTot   := 0
     nTaxTot    := 0
+    nRetTot    := 0
+    nNfTotal   := 0
+    nStartSec  := Seconds()
     nEffRate   := 0
     aItemsRes  := Array(0)
     aTaxesAll  := Array(0)
     oInspector := WebExTaxFormulaInspector():New()
+    self:jValidRefs := self:LoadValidFisRefs()
 
     cBranch    := AllTrim(self:SafeStr(jParams["branch"]))
     cOpType    := Upper(AllTrim(self:SafeStr(jParams["operationType"])))
@@ -276,6 +290,7 @@ method Simulate(jParams) class WebExTaxDryRunEngine
             nPrice     := self:SafeNum(jItemReq["unitPrice"], 0)
             nFreight   := self:SafeNum(jItemReq["freight"], 0)
             nInsurance := self:SafeNum(jItemReq["insurance"], 0)
+            nExpenses  := self:SafeNum(iif(jItemReq:HasProperty("expenses"), jItemReq["expenses"], jItemReq["otherExpenses"]), 0)
             nDiscount  := self:SafeNum(jItemReq["discount"], 0)
             nItemTot   := Round(nQty * nPrice, 2)
 
@@ -310,7 +325,7 @@ method Simulate(jParams) class WebExTaxDryRunEngine
                 nFreight, ;
                 0, ;
                 nInsurance, ;
-                0, ;
+                nExpenses, ;
                 nItemTot, ;
                 0 ;
             )
@@ -322,7 +337,7 @@ method Simulate(jParams) class WebExTaxDryRunEngine
             if (Empty(cEffCFOP))
                 cEffCFOP := cCFOP
             endif
-            if (!Empty(cNcmOver))
+            if (!Empty(cNcmOver) .and. self:HasFisRef("IT_NCM"))
                 try
                     MaFisAlt("IT_NCM", PadR(cNcmOver, 10), nI)
                 catch oError
@@ -344,6 +359,7 @@ method Simulate(jParams) class WebExTaxDryRunEngine
             jItemCtx["merch"]       := nItemTot
             jItemCtx["freight"]     := nFreight
             jItemCtx["insurance"]   := nInsurance
+            jItemCtx["expenses"]    := nExpenses
             jItemCtx["discount"]    := nDiscount
 
             aLegTaxes  := self:ExtractLegacyTaxes(nI, cTES, jItemCtx, oInspector)
@@ -355,8 +371,12 @@ method Simulate(jParams) class WebExTaxDryRunEngine
             nItConfTot := 0
 
             for nJ := 1 to Len(aLegTaxes)
-                nItLegTot += aLegTaxes[nJ]["value"]
-                nLegTot   += aLegTaxes[nJ]["value"]
+                if (aLegTaxes[nJ]:HasProperty("isRetention") .and. aLegTaxes[nJ]["isRetention"])
+                    nRetTot += aLegTaxes[nJ]["value"]
+                else
+                    nItLegTot += aLegTaxes[nJ]["value"]
+                    nLegTot   += aLegTaxes[nJ]["value"]
+                endif
                 aAdd(aLegCodes, aLegTaxes[nJ]["code"])
                 aAdd(aTaxesAll, aLegTaxes[nJ])
             next nJ
@@ -411,13 +431,20 @@ method Simulate(jParams) class WebExTaxDryRunEngine
             nEffRate := Round((nTaxTot / nMerchTot) * 100, 2)
         endif
 
+        nNfTotal := self:SafeNum(self:SafeFisRet(NIL, "NF_TOTAL", 0), 0)
+        if (nNfTotal <= 0)
+            nNfTotal := Round(nMerchTot, 2)
+        endif
+
         jSummary := JsonObject():New()
         jSummary["merchandiseTotal"]     := Round(nMerchTot, 2)
         jSummary["legacyTaxTotal"]       := Round(nLegTot, 2)
         jSummary["configuratorTaxTotal"] := Round(nConfTot, 2)
+        jSummary["retentionTotal"]       := Round(nRetTot, 2)
         jSummary["totalTaxes"]           := nTaxTot
         jSummary["effectiveRate"]        := nEffRate
-        jSummary["netTotal"]             := Round(nMerchTot + nTaxTot, 2)
+        jSummary["nfTotal"]              := Round(nNfTotal, 2)
+        jSummary["netTotal"]             := Round(nNfTotal, 2)
 
         jResp["context"] := JsonObject():New()
         jResp["context"]["branch"]           := AllTrim(cBranch)
@@ -438,6 +465,14 @@ method Simulate(jParams) class WebExTaxDryRunEngine
         jResp["xray"] := oAuditor:Audit(jResp["context"], aItemsRes)
         FreeObj(@oAuditor)
 
+        nElapsedSec := Seconds() - nStartSec
+        if (nElapsedSec < 0)
+            nElapsedSec += 86400
+        endif
+        jResp["metrics"] := JsonObject():New()
+        jResp["metrics"]["elapsedMs"] := Int(Round(nElapsedSec * 1000, 0))
+        jResp["metrics"]["itemCount"] := Len(aItemsRes)
+
     catch oError
         cErrMsg := self:SafeStr(oError:Description)
         if (ValType(oError) == "O")
@@ -449,6 +484,9 @@ method Simulate(jParams) class WebExTaxDryRunEngine
         endif
         UserException(cErrMsg)
     finally
+        if (ValType(self:jValidRefs) == "J")
+            FreeObj(@self:jValidRefs)
+        endif
         if (ValType(oInspector) == "O")
             FreeObj(@oInspector)
         endif
@@ -511,30 +549,43 @@ method ExtractLegacyTaxes(nItem, cTES, jItemCtx, oInspector) class WebExTaxDryRu
 
     aResult := Array(0)
     aDefs   := { ;
-        {"ICMS",    "ICMS (Legado TES)",      "IT_BASEICM", "IT_ALIQICM", "IT_VALICM"}, ;
-        {"ICMS-ST", "ICMS ST (Legado TES)",   "IT_BASESOL", "IT_ALIQSOL", "IT_VALSOL"}, ;
-        {"IPI",     "IPI (Legado TES)",       "IT_BASEIPI", "IT_ALIQIPI", "IT_VALIPI"}, ;
-        {"PIS",     "PIS (Legado TES)",       "IT_BASEPS2", "IT_ALIQPS2", "IT_VALPS2"}, ;
-        {"COFINS",  "COFINS (Legado TES)",    "IT_BASECF2", "IT_ALIQCF2", "IT_VALCF2"}, ;
-        {"ISS",     "ISS (Legado TES)",       "IT_BASEISS", "IT_ALIQISS", "IT_VALISS"} ;
+        {"ICMS",       "ICMS (Legado TES)",           "IT_BASEICM", "IT_ALIQICM",  "IT_VALICM",  .F., .F.}, ;
+        {"ICMS-ST",    "ICMS ST (Legado TES)",        "IT_BASESOL", "IT_ALIQSOL",  "IT_VALSOL",  .F., .F.}, ;
+        {"IPI",        "IPI (Legado TES)",            "IT_BASEIPI", "IT_ALIQIPI",  "IT_VALIPI",  .F., .F.}, ;
+        {"PIS",        "PIS (Legado TES)",            "IT_BASEPS2", "IT_ALIQPS2",  "IT_VALPS2",  .F., .F.}, ;
+        {"COFINS",     "COFINS (Legado TES)",         "IT_BASECF2", "IT_ALIQCF2",  "IT_VALCF2",  .F., .F.}, ;
+        {"ISS",        "ISS (Legado TES)",            "IT_BASEISS", "IT_ALIQISS",  "IT_VALISS",  .F., .F.}, ;
+        {"FECP-ICMS",  "FECP ICMS (Legado TES)",      "IT_BASFECP", "IT_ALIQFECP", "IT_VALFECP", .F., .T.}, ;
+        {"FECP-ST",    "FECP ICMS-ST (Legado TES)",   "IT_BSFCPST", "IT_ALFCST",   "IT_VFECPST", .F., .T.}, ;
+        {"FECP-DIFAL", "FECP DIFAL (Legado TES)",     "IT_BASEICM", "IT_ALFCCMP",  "IT_VFCPDIF", .F., .T.}, ;
+        {"II",         "II Importacao (Legado TES)",  "",           "",            "IT_VALII",   .F., .T.}, ;
+        {"ICMS-DES",   "ICMS Desonerado (ZFM/Benef)", "IT_BASEICM", "IT_ALIQICM",  "IT_DESCZF",  .F., .T.}, ;
+        {"IRRF",       "IRRF Retido (Legado)",        "IT_BASEIRR", "IT_ALIQIRR",  "IT_VALIRR",  .T., .T.}, ;
+        {"CSLL",       "CSLL Retida (Legado)",        "IT_BASECSL", "IT_ALIQCSL",  "IT_VALCSL",  .T., .T.}, ;
+        {"INSS",       "INSS Retido (Legado)",        "IT_BASEINS", "IT_ALIQINS",  "IT_VALINS",  .T., .T.}, ;
+        {"PIS-RET",    "PIS Retido (Legado)",         "IT_BASEPIS", "IT_ALIQPIS",  "IT_VALPIS",  .T., .T.}, ;
+        {"COFINS-RET", "COFINS Retida (Legado)",      "IT_BASECOF", "IT_ALIQCOF",  "IT_VALCOF",  .T., .T.} ;
     }
 
     for nI := 1 to Len(aDefs)
         cCode := aDefs[nI][1]
         cDesc := aDefs[nI][2]
-        nBase := self:SafeNum(MaFisRet(nItem, aDefs[nI][3]), 0)
-        nRate := self:SafeNum(MaFisRet(nItem, aDefs[nI][4]), 0)
-        nVal  := self:SafeNum(MaFisRet(nItem, aDefs[nI][5]), 0)
+        nBase := self:SafeNum(self:SafeFisRet(nItem, aDefs[nI][3], 0, aDefs[nI][7]), 0)
+        nRate := self:SafeNum(self:SafeFisRet(nItem, aDefs[nI][4], 0, aDefs[nI][7]), 0)
+        nVal  := self:SafeNum(self:SafeFisRet(nItem, aDefs[nI][5], 0, aDefs[nI][7]), 0)
 
-        if (nVal > 0 .or. nBase > 0)
+        if (nVal > 0 .or. (!aDefs[nI][7] .and. nBase > 0))
             jMem := iif(ValType(oInspector) == "O", oInspector:BuildLegacyMemory(nItem, cCode, cTES, nBase, nRate, nVal, jItemCtx), NIL)
             self:AddTaxRow(@aResult, "LEGACY", cCode, cDesc, nBase, nRate, nVal, jItemCtx, jMem)
+            if (aDefs[nI][6] .and. Len(aResult) > 0)
+                aResult[Len(aResult)]["isRetention"] := .T.
+            endif
         endif
     next nI
 
-    nVal := self:SafeNum(MaFisRet(nItem, "IT_DIFAL"), 0)
+    nVal := self:SafeNum(self:SafeFisRet(nItem, "IT_DIFAL", 0), 0)
     if (nVal > 0)
-        nBase := self:SafeNum(MaFisRet(nItem, "IT_BASEICM"), 0)
+        nBase := self:SafeNum(self:SafeFisRet(nItem, "IT_BASEICM", 0), 0)
         nRate := iif(nBase > 0, Round((nVal / nBase) * 100, 2), 0)
         jMem  := iif(ValType(oInspector) == "O", oInspector:BuildLegacyMemory(nItem, "DIFAL", cTES, nBase, nRate, nVal, jItemCtx), NIL)
         self:AddTaxRow(@aResult, "LEGACY", "DIFAL", "DIFAL (Legado TES)", nBase, nRate, nVal, jItemCtx, jMem)
@@ -710,3 +761,88 @@ method ParseDate(cDateStr, dFallback) class WebExTaxDryRunEngine
     endif
 
 return(dRet)
+
+method LoadValidFisRefs() class WebExTaxDryRunEngine
+
+    local aRefs  as array
+    local cRef   as character
+    local jRefs  as json
+    local nI     as numeric
+    local oError as object
+
+    jRefs := JsonObject():New()
+    aRefs := Array(0)
+
+    try
+        aRefs := MaFisRelImp("", {"SF1", "SD1", "SF2", "SD2", "SC5", "SC6"})
+        if (ValType(aRefs) == "A")
+            for nI := 1 to Len(aRefs)
+                if (ValType(aRefs[nI]) == "A" .and. Len(aRefs[nI]) >= 3)
+                    cRef := Upper(AllTrim(self:SafeStr(aRefs[nI][3])))
+                    if (!Empty(cRef))
+                        jRefs[cRef] := .T.
+                    endif
+                endif
+            next nI
+        endif
+    catch oError
+        if (ValType(oError) == "O")
+            FreeObj(@oError)
+        endif
+    endtry
+
+    FWFreeArray(@aRefs)
+
+return(jRefs)
+
+method HasFisRef(cTag) class WebExTaxDryRunEngine
+
+    local cKey as character
+
+    paramtype 1 var cTag as character optional default ""
+
+    cKey := Upper(AllTrim(cTag))
+    if (Empty(cKey))
+        return(.F.)
+    endif
+    if (ValType(self:jValidRefs) == "J")
+        return(self:jValidRefs:HasProperty(cKey))
+    endif
+
+return(.F.)
+
+method SafeFisRet(nItem, cTag, xDefault, lRequireDict) class WebExTaxDryRunEngine
+
+    local cKey   as character
+    local oError as object
+    local xRet   as variant
+
+    paramtype 2 var cTag         as character optional default ""
+    paramtype 4 var lRequireDict as logical   optional default .F.
+
+    xRet := xDefault
+    cKey := Upper(AllTrim(cTag))
+    if (Empty(cKey))
+        return(xRet)
+    endif
+    if (lRequireDict .and. !self:HasFisRef(cKey))
+        return(xRet)
+    endif
+
+    try
+        if (nItem == NIL)
+            xRet := MaFisRet(, cKey)
+        else
+            xRet := MaFisRet(nItem, cKey)
+        endif
+        if (xRet == NIL)
+            xRet := xDefault
+        endif
+    catch oError
+        xRet := xDefault
+        if (ValType(oError) == "O")
+            FreeObj(@oError)
+        endif
+    endtry
+
+return(xRet)
