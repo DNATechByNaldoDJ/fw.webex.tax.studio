@@ -2,8 +2,38 @@
      * Change  ! Fix  % Optimize  + Add  - Remove  ; Comment
    Entries may not always be in chronological/commit order.
    See license at the end of file.
-   (Get-Date).ToUniversalTime().ToString("yyyy-MM-dd HH:mm")+" UTC naldodj (Release fw.webex.tax.studio-v0.4.2)"
+   (Get-Date).ToUniversalTime().ToString("yyyy-MM-dd HH:mm")+" UTC naldodj (Release fw.webex.tax.studio-v0.4.4)"
  */
+
+2026-12-18 13:15 UTC naldodj (Release v0.4.4: Detector de Colisoes F2B / Risco TIT 2601 & Roadmap FormulaLab)
+  Release fw.webex.tax.studio-v0.4.4 (Dependencia minima: FWWebEx >= fw.webex-v2026.12.18-22.1.1.8.4)
+
+  - Detector de Colisoes F2B / Risco TIT (2601 / CLCT10_UNQ):
+    + Updated src/fw.webex.tax.studio/engine/fw.webex.tax.studio.auditor.tlpp:
+      + LoadF2ETribMap() resolve F2B_TRIB -> F2E_IDTRIB (CLC_IMP) via tabela F2E com fallback para F2B_TRIB
+      + DetectConflicts(aRows) agrupa por Item + Produto + F2E_IDTRIB e classifica CONFLICT_TIT_2601 (Critica: 2+ regras disparadas no IT_TRIBGEN) e CONFLICT_OVERLAP_F2B (Atencao: 2+ regras elegiveis nos perfis F20-F25)
+    + Updated src/resource/js/fw.webex.tax.studio.js + src/resource/css/fw.webex.tax.studio.css:
+      + Banner de colisoes no topo do Raio-X F2B com botao Filtrar Item e badge bg-danger na aba quando ha colisao critica
+      + Badge Colisao TIT 2601 na aba Calculos, alerta no Modal de Memoria e bloco pronto em Copiar Evidencia (Markdown)
+      + Secao Colisoes F2B / Risco TIT no Relatorio Consolidado (WebExReport) e arquivo conflitos_f2b_tit.csv no Pacote .ZIP
+
+  - Versao, Documentacao & Testes:
+    * Updated include/fw.webex.tax.studio.th + README.md + CHANGELOG.md + ChangeLog.txt + ROADMAP.md + tests/tax-studio-runtime.test.mjs:
+      + Bump FWWEBEX_TAX_STUDIO_VERSION para "0.4.4" (29/29 testes Node.js passando com [AUDITOR][TIT-2601])
+      + Adicionada Fase 7 (v0.5.0) no ROADMAP.md: FormulaLab & Rule Studio (Laboratorio de Formulas CIN & Criador de Regras F2B)
+
+2026-12-18 09:30 UTC naldodj (Release v0.4.3: Datas dos Fontes Fiscais via GetFuncArray & Fix Modal de Memoria)
+  Release fw.webex.tax.studio-v0.4.3 (Dependencia minima: FWWebEx >= fw.webex-v2026.12.18-22.1.1.8.4)
+
+  - Diagnostico do Motor Fiscal com Metadados do RPO:
+    + Updated src/fw.webex.tax.studio/engine/fw.webex.tax.studio.health.tlpp + src/resource/js/fw.webex.tax.studio.js + src/resource/css/fw.webex.tax.studio.css:
+      + WebExTaxStudioHealth:GetFunctionMeta(cFunc) via GetFuncArray retornando source (.PRX/.PRW), date (DD/MM/YYYY via DToS) e time (HH:MM:SS)
+      + Verificacao opcional de FISA170 no card Motor Fiscal (MATXFIS) sem degradar o status do ambiente
+
+  - Modal de Memoria de Calculo:
+    ! Fixed src/resource/js/fw.webex.tax.studio.js + src/resource/css/fw.webex.tax.studio.css:
+      * toggleMemoryExpand() alterna modal-fullscreen diretamente no .taxstudio-modal-dialog com syncMemoryExpandButton(), drag consciente de maximizacao e rolagem isolada em #taxstudio-memory-body
+      + Novo teste automatizado [HEALTH][GETFUNCARRAY] (28/28 testes Node.js passando)
 
 2026-12-18 00:35 UTC naldodj (Release v0.4.2: Escalas de Limites de Producao ERP/NF-e & Correcao StrZero >= 100 Itens)
   Release fw.webex.tax.studio-v0.4.2 (Dependencia minima: FWWebEx >= fw.webex-v2026.12.17-22.1.1.8.1)

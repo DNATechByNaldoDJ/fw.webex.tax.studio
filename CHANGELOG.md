@@ -4,6 +4,17 @@ Todas as alterações relevantes neste projeto serão documentadas neste arquivo
 
 O formato segue a recomendação de [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/).
 
+## [0.4.4] - 2026-12-18
+
+### Adicionado
+- **Detector de Colisões F2B / Risco TIT (`2601` / `CLCT10_UNQ`)**:
+  - `WebExTaxMatchAuditor:LoadF2ETribMap()` resolve `F2B_TRIB -> F2E_IDTRIB` (`CLC_IMP`) via tabela `F2E` (com fallback para `F2B_TRIB`), enriquecendo cada linha do **Raio-X F2B** com `idTrib`.
+  - `WebExTaxMatchAuditor:DetectConflicts(aRows)` agrupa regras por `Item + Produto + F2E_IDTRIB` e classifica automaticamente:
+    - **`CONFLICT_TIT_2601` (Crítica):** 2+ regras `F2B` disparadas em `IT_TRIBGEN` para o mesmo item e `F2E_IDTRIB/CLC_IMP` (risco direto de erro `2601` / `CLCT10_UNQ` no `FwBulk` do TIT).
+    - **`CONFLICT_OVERLAP_F2B` (Atenção):** 2+ regras `F2B` ativas/vigentes elegíveis nos perfis (`F20`–`F25`) para o mesmo item e `F2E_IDTRIB`.
+  - **UI, Evidências e Exportação**: banner de colisões no topo do **Raio-X F2B** com botão **Filtrar Item**, badge `bg-danger` na aba `Raio-X F2B` quando há colisão crítica, badge `Colisao TIT 2601` na aba **Cálculos**, alerta no **Modal de Memória** + bloco pronto no **Copiar Evidência (Markdown)**, seção dedicada no **Relatório Consolidado** (`WebExReport`) e arquivo `conflitos_f2b_tit.csv` no **Pacote `.ZIP`**.
+  - Novo teste automatizado `[AUDITOR][TIT-2601]` (**29/29** testes Node.js passando).
+
 ## [0.4.3] - 2026-12-18
 
 ### Adicionado

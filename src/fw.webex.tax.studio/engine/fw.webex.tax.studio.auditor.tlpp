@@ -9,6 +9,8 @@ class WebExTaxMatchAuditor
     public method Audit(jContext as json, aItemsRes as array) as json
 
     private method LoadF2BRules() as array
+    private method LoadF2ETribMap() as json
+    private method DetectConflicts(aRows as array) as json
     private method CheckProfileOD(cProfCode as character, cUfOrig as character, cUfDest as character) as json
     private method CheckProfilePart(cProfCode as character, cPartCode as character, cLoja as character, cPartType as character) as json
     private method CheckProfileOper(cProfCode as character, cCFOP as character, cOpType as character) as json
@@ -61,6 +63,7 @@ method Audit(jContext, aItemsRes) class WebExTaxMatchAuditor
     local jCacheOp   as json
     local jCachePa   as json
     local jCachePr   as json
+    local jConflicts as json
     local jSummary   as json
     local lFired     as logical
     local nFailCnt   as numeric
@@ -197,6 +200,7 @@ method Audit(jContext, aItemsRes) class WebExTaxMatchAuditor
             jRow["ruleCode"]    := cRegra
             jRow["ruleDesc"]    := jRule["desc"]
             jRow["tribCode"]    := jRule["trib"]
+            jRow["idTrib"]      := jRule["idTrib"]
             jRow["baseRule"]    := jRule["rBase"]
             jRow["rateRule"]    := jRule["rAliq"]
             jRow["gates"]       := jGates
@@ -206,16 +210,22 @@ method Audit(jContext, aItemsRes) class WebExTaxMatchAuditor
         next nJ
     next nI
 
+    jConflicts := self:DetectConflicts(aRows)
+
     jSummary := JsonObject():New()
-    jSummary["totalRules"]     := Len(aRules)
-    jSummary["totalEvaluated"] := Len(aRows)
-    jSummary["matched"]        := nMatchCnt
-    jSummary["noMatch"]        := nNoMatch
-    jSummary["partial"]        := nPartial
+    jSummary["totalRules"]        := Len(aRules)
+    jSummary["totalEvaluated"]    := Len(aRows)
+    jSummary["matched"]           := nMatchCnt
+    jSummary["noMatch"]           := nNoMatch
+    jSummary["partial"]           := nPartial
+    jSummary["conflicts"]         := jConflicts["total"]
+    jSummary["criticalConflicts"] := jConflicts["critical"]
+    jSummary["warningConflicts"]  := jConflicts["warning"]
 
     jResp := JsonObject():New()
-    jResp["summary"] := jSummary
-    jResp["rows"]    := aRows
+    jResp["summary"]   := jSummary
+    jResp["rows"]      := aRows
+    jResp["conflicts"] := jConflicts
 
     FreeObj(@jCacheOD)
     FreeObj(@jCachePa)
@@ -227,18 +237,24 @@ return(jResp)
 
 method LoadF2BRules() class WebExTaxMatchAuditor
 
-    local aArea  as array
-    local aRules as array
-    local cAlt   as character
-    local cFil   as character
-    local cStat  as character
-    local jRule  as json
-    local nCount as numeric
-    local oError as object
+    local aArea   as array
+    local aRules  as array
+    local cAlt    as character
+    local cFil    as character
+    local cIdTrib as character
+    local cStat   as character
+    local cTrib   as character
+    local cTribUp as character
+    local jF2E    as json
+    local jF2EMap as json
+    local jRule   as json
+    local nCount  as numeric
+    local oError  as object
 
-    aArea  := GetArea()
-    aRules := Array(0)
-    nCount := 0
+    aArea   := GetArea()
+    aRules  := Array(0)
+    jF2EMap := self:LoadF2ETribMap()
+    nCount  := 0
 
     try
         if (FWAliasInDic("F2B"))
@@ -257,7 +273,21 @@ method LoadF2BRules() class WebExTaxMatchAuditor
                 jRule["code"]   := AllTrim(self:SafeStr(self:SafeField("F2B", "F2B_REGRA")))
                 jRule["status"] := iif(cStat == "2", "APROVADA", iif(cStat == "1", "TESTE", cStat))
                 jRule["desc"]   := AllTrim(self:SafeStr(self:SafeField("F2B", "F2B_DESC")))
-                jRule["trib"]   := AllTrim(self:SafeStr(self:SafeField("F2B", "F2B_TRIB")))
+                cTrib   := AllTrim(self:SafeStr(self:SafeField("F2B", "F2B_TRIB")))
+                cTribUp := Upper(cTrib)
+                cIdTrib := cTrib
+                jRule["trib"]     := cTrib
+                jRule["tribDesc"] := ""
+                if (ValType(jF2EMap) == "J" .and. !Empty(cTribUp) .and. jF2EMap:HasProperty(cTribUp))
+                    jF2E := jF2EMap[cTribUp]
+                    if (ValType(jF2E) == "J")
+                        if (!Empty(self:SafeStr(jF2E["idTrib"])))
+                            cIdTrib := AllTrim(self:SafeStr(jF2E["idTrib"]))
+                        endif
+                        jRule["tribDesc"] := AllTrim(self:SafeStr(jF2E["desc"]))
+                    endif
+                endif
+                jRule["idTrib"] := cIdTrib
                 jRule["rBase"]  := AllTrim(self:SafeStr(self:SafeField("F2B", "F2B_RBASE")))
                 jRule["rAliq"]  := AllTrim(self:SafeStr(self:SafeField("F2B", "F2B_RALIQ")))
                 jRule["perfOD"] := AllTrim(self:SafeStr(self:SafeField("F2B", "F2B_PERFOD")))
@@ -286,10 +316,195 @@ method LoadF2BRules() class WebExTaxMatchAuditor
         endif
     endtry
 
+    FreeObj(@jF2EMap)
     RestArea(aArea)
     FWFreeArray(@aArea)
 
 return(aRules)
+
+method LoadF2ETribMap() class WebExTaxMatchAuditor
+
+    local aArea   as array
+    local cDesc   as character
+    local cFil    as character
+    local cIdTrib as character
+    local cTrib   as character
+    local jEntry  as json
+    local jMap    as json
+    local nCount  as numeric
+    local oError  as object
+
+    aArea  := GetArea()
+    jMap   := JsonObject():New()
+    nCount := 0
+
+    try
+        if (FWAliasInDic("F2E"))
+            dbSelectArea("F2E")
+            F2E->(dbSetOrder(1))
+            cFil := xFilial("F2E")
+            F2E->(dbSeek(cFil))
+            while (F2E->(!Eof()) .and. F2E->F2E_FILIAL == cFil .and. nCount < 2000)
+                cTrib   := Upper(AllTrim(self:SafeStr(self:SafeField("F2E", "F2E_TRIB"))))
+                cIdTrib := AllTrim(self:SafeStr(self:SafeField("F2E", "F2E_IDTRIB")))
+                cDesc   := AllTrim(self:SafeStr(self:SafeField("F2E", "F2E_DESC")))
+                if (!Empty(cTrib))
+                    jEntry := JsonObject():New()
+                    jEntry["idTrib"] := iif(!Empty(cIdTrib), cIdTrib, cTrib)
+                    jEntry["desc"]   := cDesc
+                    jMap[cTrib] := jEntry
+                    nCount += 1
+                endif
+                F2E->(dbSkip())
+            enddo
+        endif
+    catch oError
+        ConOut("[WebExTaxStudio][Auditor] Aviso ao ler F2E: " + self:SafeStr(oError:Description))
+        if (ValType(oError) == "O")
+            FreeObj(@oError)
+        endif
+    endtry
+
+    RestArea(aArea)
+    FWFreeArray(@aArea)
+
+return(jMap)
+
+method DetectConflicts(aRows) class WebExTaxMatchAuditor
+
+    local aEligible as array
+    local aFired    as array
+    local aGroup    as array
+    local aItems    as array
+    local aKeys     as array
+    local cIdTrib   as character
+    local cItem     as character
+    local cKey      as character
+    local cProd     as character
+    local cProdDesc as character
+    local cRule     as character
+    local cRuleList as character
+    local cStatus   as character
+    local cTaxKey   as character
+    local cTrib     as character
+    local jConf     as json
+    local jGroups   as json
+    local jResp     as json
+    local jRow      as json
+    local nCrit     as numeric
+    local nI        as numeric
+    local nJ        as numeric
+    local nWarn     as numeric
+
+    paramtype 1 var aRows as array optional default {}
+
+    jGroups := JsonObject():New()
+    aKeys   := Array(0)
+    aItems  := Array(0)
+    nCrit   := 0
+    nWarn   := 0
+
+    for nI := 1 to Len(aRows)
+        jRow    := aRows[nI]
+        cStatus := Upper(AllTrim(self:SafeStr(jRow["status"])))
+        if (cStatus != "MATCH" .and. cStatus != "PARTIAL")
+            loop
+        endif
+        cItem   := AllTrim(self:SafeStr(jRow["item"]))
+        cProd   := AllTrim(self:SafeStr(jRow["productCode"]))
+        cIdTrib := AllTrim(self:SafeStr(jRow["idTrib"]))
+        cTrib   := AllTrim(self:SafeStr(jRow["tribCode"]))
+        cTaxKey := iif(!Empty(cIdTrib), cIdTrib, cTrib)
+        if (Empty(cTaxKey))
+            loop
+        endif
+        cKey := Upper(cItem) + "|" + Upper(cProd) + "|" + Upper(cTaxKey)
+        if (!jGroups:HasProperty(cKey))
+            jGroups[cKey] := Array(0)
+            aAdd(aKeys, cKey)
+        endif
+        aGroup := jGroups[cKey]
+        aAdd(aGroup, jRow)
+    next nI
+
+    for nI := 1 to Len(aKeys)
+        aGroup    := jGroups[aKeys[nI]]
+        if (Len(aGroup) < 2)
+            loop
+        endif
+        aFired    := Array(0)
+        aEligible := Array(0)
+        cItem     := AllTrim(self:SafeStr(aGroup[1]["item"]))
+        cProd     := AllTrim(self:SafeStr(aGroup[1]["productCode"]))
+        cProdDesc := AllTrim(self:SafeStr(aGroup[1]["productDesc"]))
+        cIdTrib   := AllTrim(self:SafeStr(aGroup[1]["idTrib"]))
+        cTrib     := AllTrim(self:SafeStr(aGroup[1]["tribCode"]))
+
+        for nJ := 1 to Len(aGroup)
+            jRow    := aGroup[nJ]
+            cRule   := AllTrim(self:SafeStr(jRow["ruleCode"]))
+            cStatus := Upper(AllTrim(self:SafeStr(jRow["status"])))
+            if (!Empty(cRule))
+                if (aScan(aEligible, {|cR| Upper(cR) == Upper(cRule) }) == 0)
+                    aAdd(aEligible, cRule)
+                endif
+                if (cStatus == "MATCH" .and. aScan(aFired, {|cR| Upper(cR) == Upper(cRule) }) == 0)
+                    aAdd(aFired, cRule)
+                endif
+            endif
+        next nJ
+
+        if (Len(aFired) >= 2)
+            cRuleList := ""
+            for nJ := 1 to Len(aFired)
+                cRuleList += iif(nJ > 1, ", ", "") + aFired[nJ]
+            next nJ
+            jConf := JsonObject():New()
+            jConf["severity"]    := "CRITICAL"
+            jConf["code"]        := "CONFLICT_TIT_2601"
+            jConf["title"]       := "Colisao de regras F2B no mesmo tributo (Risco 2601 / CLCT10_UNQ no TIT)"
+            jConf["item"]        := cItem
+            jConf["productCode"] := cProd
+            jConf["productDesc"] := cProdDesc
+            jConf["idTrib"]      := iif(!Empty(cIdTrib), cIdTrib, cTrib)
+            jConf["tribCode"]    := cTrib
+            jConf["count"]       := Len(aFired)
+            jConf["rules"]       := aFired
+            jConf["message"]     := "Item " + cItem + " (" + cProd + ") disparou " + cValToChar(Len(aFired)) + " regras F2B (" + cRuleList + ") para o mesmo F2E_IDTRIB/CLC_IMP (" + jConf["idTrib"] + "). Risco direto de erro 2601 (CLCT10_UNQ) no FwBulk do TIT."
+            aAdd(aItems, jConf)
+            nCrit += 1
+        elseif (Len(aEligible) >= 2)
+            cRuleList := ""
+            for nJ := 1 to Len(aEligible)
+                cRuleList += iif(nJ > 1, ", ", "") + aEligible[nJ]
+            next nJ
+            jConf := JsonObject():New()
+            jConf["severity"]    := "WARNING"
+            jConf["code"]        := "CONFLICT_OVERLAP_F2B"
+            jConf["title"]       := "Sobreposicao de regras F2B ativas/vigentes nos perfis"
+            jConf["item"]        := cItem
+            jConf["productCode"] := cProd
+            jConf["productDesc"] := cProdDesc
+            jConf["idTrib"]      := iif(!Empty(cIdTrib), cIdTrib, cTrib)
+            jConf["tribCode"]    := cTrib
+            jConf["count"]       := Len(aEligible)
+            jConf["rules"]       := aEligible
+            jConf["message"]     := "Item " + cItem + " (" + cProd + ") possui " + cValToChar(Len(aEligible)) + " regras F2B elegiveis (" + cRuleList + ") para o mesmo F2E_IDTRIB (" + jConf["idTrib"] + "). Revise vigencia e perfis F20-F25 para evitar colisao no TIT."
+            aAdd(aItems, jConf)
+            nWarn += 1
+        endif
+    next nI
+
+    jResp := JsonObject():New()
+    jResp["total"]    := Len(aItems)
+    jResp["critical"] := nCrit
+    jResp["warning"]  := nWarn
+    jResp["items"]    := aItems
+
+    FreeObj(@jGroups)
+    FWFreeArray(@aKeys)
+
+return(jResp)
 
 method CheckProfileOD(cProfCode, cUfOrig, cUfDest) class WebExTaxMatchAuditor
     local cCode as character

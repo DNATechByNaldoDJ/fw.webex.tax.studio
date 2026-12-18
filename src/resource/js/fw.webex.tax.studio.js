@@ -207,7 +207,100 @@
         ].join("");
     }
 
-    function renderSimulationTableHtml(taxes, originFilter, itemFilter) {
+    function extractXRayConflicts(xrayObj) {
+        var c = xrayObj && xrayObj.conflicts;
+        if (c && Array.isArray(c.items)) {
+            return {
+                total: Number(c.total || c.items.length || 0),
+                critical: Number(c.critical || 0),
+                warning: Number(c.warning || 0),
+                items: c.items
+            };
+        }
+        return { total: 0, critical: 0, warning: 0, items: [] };
+    }
+
+    function findTaxConflicts(taxRow, xrayObj) {
+        var conf = extractXRayConflicts(xrayObj);
+        if (!taxRow || !conf.items.length) {
+            return [];
+        }
+        var rowItem = String(taxRow.item || "").trim().toUpperCase();
+        var rowCode = String(taxRow.code || "").trim().toUpperCase();
+        var mem = taxRow.memory || {};
+        var keys = mem.keys || {};
+        var ruleKey = String(keys.regraF2B || keys.ruleCode || "").trim().toUpperCase();
+        var tribKey = String(keys.tributo || keys.idTrib || "").trim().toUpperCase();
+
+        return conf.items.filter(function (c) {
+            var cItem = String(c.item || "").trim().toUpperCase();
+            if (rowItem && cItem && rowItem !== cItem) {
+                return false;
+            }
+            var rules = Array.isArray(c.rules) ? c.rules.map(function (r) { return String(r || "").trim().toUpperCase(); }) : [];
+            if (ruleKey && rules.indexOf(ruleKey) !== -1) {
+                return true;
+            }
+            if (rowCode && rules.indexOf(rowCode) !== -1) {
+                return true;
+            }
+            var cId = String(c.idTrib || "").trim().toUpperCase();
+            var cTr = String(c.tribCode || "").trim().toUpperCase();
+            if (tribKey && (tribKey === cId || tribKey === cTr)) {
+                return true;
+            }
+            if (rowCode && (rowCode === cId || rowCode === cTr)) {
+                return true;
+            }
+            return false;
+        });
+    }
+
+    function renderXRayConflictsHtml(xrayObj) {
+        var safe = getSafe();
+        var conf = extractXRayConflicts(xrayObj);
+        if (!conf.items.length) {
+            return "";
+        }
+        var bannerCls = conf.critical > 0 ? "taxstudio-conflict-banner taxstudio-conflict-critical" : "taxstudio-conflict-banner taxstudio-conflict-warning";
+        var headline = conf.critical > 0
+            ? "Alerta de Colisao F2B / Risco TIT (2601 / CLCT10_UNQ): " + conf.critical + " critica(s)" + (conf.warning > 0 ? " e " + conf.warning + " sobreposicao(oes)" : "")
+            : "Sobreposicao de Regras F2B Detectada: " + conf.warning + " atencao(oes)";
+
+        var itemsHtml = conf.items.map(function (c) {
+            var isCrit = String(c.severity || "").toUpperCase() === "CRITICAL";
+            var bCls = isCrit ? "taxstudio-conflict-badge-crit" : "taxstudio-conflict-badge-warn";
+            var bLbl = isCrit ? "TIT 2601" : "Sobreposicao";
+            var rulesTxt = Array.isArray(c.rules) ? c.rules.join(", ") : "";
+            var idLabel = c.idTrib ? "F2E_IDTRIB/CLC_IMP " + c.idTrib : (c.tribCode || "-");
+            var itCode = String(c.item || "").trim();
+            return [
+                '<li class="taxstudio-conflict-item">',
+                '<div>',
+                '<span class="badge ' + bCls + ' me-1">' + bLbl + '</span>',
+                '<strong>Item ' + safe.escHtml(itCode || "-") + '</strong> ',
+                '<code>' + safe.escHtml(c.productCode || "-") + '</code> &middot; ',
+                '<code>' + safe.escHtml(idLabel) + '</code> &middot; ',
+                'Regras: <strong>' + safe.escHtml(rulesTxt) + '</strong>',
+                '<div class="taxstudio-subtitle mt-1">' + safe.escHtml(c.message || "") + '</div>',
+                '</div>',
+                itCode ? '<button type="button" class="btn btn-sm taxstudio-filter-btn py-0 px-2 text-nowrap" data-xray-conflict-item="' + safe.escHtml(itCode) + '">Filtrar Item</button>' : '',
+                '</li>'
+            ].join("");
+        }).join("");
+
+        return [
+            '<div class="' + bannerCls + ' mb-3">',
+            '<div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">',
+            '<strong>' + safe.escHtml(headline) + '</strong>',
+            '<span class="badge bg-dark">' + conf.items.length + ' ocorrencia(s)</span>',
+            '</div>',
+            '<ul class="taxstudio-conflict-list mb-0">' + itemsHtml + '</ul>',
+            '</div>'
+        ].join("");
+    }
+
+    function renderSimulationTableHtml(taxes, originFilter, itemFilter, xrayObj) {
         var safe = getSafe();
         var oFilter = String(originFilter || "ALL").toUpperCase();
         var iFilter = String(itemFilter || "ALL").trim().toUpperCase();
@@ -243,7 +336,15 @@
                 '<tr>',
                 '<td><span class="badge ' + badgeCls + '">' + badgeTxt + '</span></td>',
                 '<td>' + itemCell + '</td>',
-                '<td><strong>' + safe.escHtml(row.code || "") + '</strong></td>',
+                '<td><strong>' + safe.escHtml(row.code || "") + '</strong>' + (function () {
+                    var rowConfs = findTaxConflicts(row, xrayObj);
+                    if (!rowConfs.length) { return ""; }
+                    var hasCrit = rowConfs.some(function (c) { return String(c.severity || "").toUpperCase() === "CRITICAL"; });
+                    var cCls = hasCrit ? "taxstudio-conflict-badge-crit" : "taxstudio-conflict-badge-warn";
+                    var cLbl = hasCrit ? "Colisao TIT 2601" : "Sobreposicao F2B";
+                    var cTitle = rowConfs.map(function (c) { return c.message || c.title || ""; }).join(" | ");
+                    return '<br><span class="badge ' + cCls + '" title="' + safe.escHtml(cTitle) + '">' + cLbl + '</span>';
+                })() + '</td>',
                 '<td>' + safe.escHtml(row.description || "") + '</td>',
                 '<td class="text-end">' + safe.escHtml(fmtMoney(row.base)) + '</td>',
                 '<td class="text-end">' + safe.escHtml(fmtRate(row.rate)) + '</td>',
@@ -272,7 +373,7 @@
         ].join("");
     }
 
-    function renderMemoryModalHtml(taxRow) {
+    function renderMemoryModalHtml(taxRow, xrayObj) {
         var safe = getSafe();
         var mem = (taxRow && taxRow.memory) || {};
         var keys = mem.keys || {};
@@ -298,6 +399,14 @@
         var cascBadge = casc.hasCascade
             ? '<div class="alert alert-warning py-1 px-2 mb-3"><strong>Efeito Cascata / Base:</strong> ' + safe.escHtml(casc.summary || "") + '</div>'
             : '';
+        var rowConfs = findTaxConflicts(taxRow, xrayObj);
+        var confAlert = rowConfs.length
+            ? '<div class="' + (rowConfs.some(function (c) { return String(c.severity || "").toUpperCase() === "CRITICAL"; }) ? "taxstudio-conflict-banner taxstudio-conflict-critical" : "taxstudio-conflict-banner taxstudio-conflict-warning") + ' mb-3">' +
+              '<strong>Alerta de Colisao F2B / TIT:</strong>' +
+              '<ul class="mb-0 mt-1 ps-3">' +
+              rowConfs.map(function (c) { return '<li>' + safe.escHtml(c.message || c.title || "") + '</li>'; }).join("") +
+              '</ul></div>'
+            : '';
         var diagHtml = diags.length
             ? '<div class="mb-3"><div class="taxstudio-subtitle mb-1">Diagn&oacute;stico &amp; Rastreabilidade</div><ul class="taxstudio-diag-list">' +
               diags.map(function (d) { return '<li>' + safe.escHtml(d) + '</li>'; }).join("") +
@@ -322,6 +431,7 @@
             '<span class="taxstudio-subtitle">' + safe.escHtml(mem.ruleDescription || (taxRow && taxRow.description) || "") + '</span>',
             '</div>',
             keyBadges ? '<div class="mb-3">' + keyBadges + '</div>' : '',
+            confAlert,
             cascBadge,
             treeHtml,
             diagHtml,
@@ -337,7 +447,7 @@
         ].join("");
     }
 
-    function buildMemoryMarkdown(taxRow, ctx) {
+    function buildMemoryMarkdown(taxRow, ctx, xrayObj) {
         var mem = (taxRow && taxRow.memory) || {};
         var keys = mem.keys || {};
         var steps = Array.isArray(mem.steps) ? mem.steps : [];
@@ -357,6 +467,14 @@
         if (diags.length) {
             lines.push("", "#### Diagnostico");
             diags.forEach(function (d) { lines.push("- " + d); });
+        }
+        var mdConfs = findTaxConflicts(taxRow, xrayObj);
+        if (mdConfs.length) {
+            lines.push("", "#### Alerta de Colisao F2B / Risco TIT (2601 / CLCT10_UNQ)");
+            mdConfs.forEach(function (c) {
+                var rList = Array.isArray(c.rules) ? c.rules.join(", ") : "-";
+                lines.push("- **[" + (c.code || c.severity || "CONFLICT") + "]** `F2E_IDTRIB/CLC_IMP=" + (c.idTrib || c.tribCode || "-") + "` | Regras: `" + rList + "` - " + (c.message || c.title || ""));
+            });
         }
         lines.push("", "| # | Componente | Origem / Ref. | Valor |", "| :-: | :--- | :--- | ---: |");
         steps.forEach(function (st) {
@@ -408,7 +526,7 @@
                 '<td><span class="badge ' + badgeCls + '">' + badgeTxt + '</span></td>',
                 '<td><code>' + safe.escHtml(row.item || "-") + '</code> <strong>' + safe.escHtml(row.productCode || "") + '</strong></td>',
                 '<td><strong>' + safe.escHtml(row.ruleCode || "") + '</strong>' +
-                    (row.tribCode ? ' <small class="taxstudio-subtitle">(' + safe.escHtml(row.tribCode) + ')</small>' : '') +
+                    (row.tribCode || row.idTrib ? ' <small class="taxstudio-subtitle">(' + safe.escHtml(row.tribCode || "") + (row.idTrib && row.idTrib !== row.tribCode ? ' &rarr; ' + safe.escHtml(row.idTrib) : '') + ')</small>' : '') +
                     (row.ruleDesc ? '<br><small class="taxstudio-subtitle">' + safe.escHtml(row.ruleDesc) + '</small>' : '') + '</td>',
                 '<td class="text-nowrap">' + renderGateBadge(g.vigencia) + '</td>',
                 '<td class="text-nowrap">' + renderGateBadge(g.origemDest) + '</td>',
@@ -967,6 +1085,34 @@
                 rows: xrayRows
             }
         ];
+        var xrayConf = extractXRayConflicts(data.xray);
+        if (xrayConf.items.length) {
+            var confCols = [
+                { title: "Severidade", align: "center" },
+                { title: "Codigo", align: "left" },
+                { title: "Item", align: "center" },
+                { title: "Produto", align: "left" },
+                { title: "F2E_IDTRIB / CLC_IMP", align: "center" },
+                { title: "Regras F2B", align: "left" },
+                { title: "Diagnostico", align: "left" }
+            ];
+            var confRows = xrayConf.items.map(function (c) {
+                return [
+                    String(c.severity || ""),
+                    String(c.code || ""),
+                    String(c.item || ""),
+                    String(c.productCode || ""),
+                    String(c.idTrib || c.tribCode || ""),
+                    Array.isArray(c.rules) ? c.rules.join(", ") : "",
+                    String(c.message || "")
+                ];
+            });
+            sections.push({
+                title: "Colisoes F2B / Risco TIT (2601 / CLCT10_UNQ)",
+                columns: confCols,
+                rows: confRows
+            });
+        }
         if (diffCtx && diffCtx.diff && Array.isArray(diffCtx.diff.rows) && diffCtx.diff.rows.length) {
             var diffCols = [
                 { title: "Status", align: "center" },
@@ -1116,11 +1262,29 @@
             ].join(";"));
         });
         files["raiox_f2b.csv"] = "\uFEFF" + xrayCsv.join("\r\n");
+        var zipConf = extractXRayConflicts(data.xray);
+        if (zipConf.items.length) {
+            var confCsv = ["Severidade;Codigo;Item;Produto;F2E_IDTRIB_CLC_IMP;Tributo_F2B;Qtd_Regras;Regras_F2B;Diagnostico"];
+            zipConf.items.forEach(function (c) {
+                confCsv.push([
+                    csvEscapeSemi(c.severity || ""),
+                    csvEscapeSemi(c.code || ""),
+                    csvEscapeSemi(c.item || ""),
+                    csvEscapeSemi(c.productCode || ""),
+                    csvEscapeSemi(c.idTrib || ""),
+                    csvEscapeSemi(c.tribCode || ""),
+                    String(c.count || 0),
+                    csvEscapeSemi(Array.isArray(c.rules) ? c.rules.join(", ") : ""),
+                    csvEscapeSemi(c.message || "")
+                ].join(";"));
+            });
+            files["conflitos_f2b_tit.csv"] = "\uFEFF" + confCsv.join("\r\n");
+        }
 
         var memMd = ["# Memoria de Calculo - WebExTaxStudio", ""];
         taxes.forEach(function (t, idx) {
             memMd.push("## " + (idx + 1) + ". " + (t.code || "TRIBUTO") + " (Item " + (t.item || "-") + ")");
-            memMd.push(buildMemoryMarkdown(t, ctx));
+            memMd.push(buildMemoryMarkdown(t, ctx, data.xray));
             memMd.push("");
         });
         files["memoria_calculo.md"] = memMd.join("\n");
@@ -1419,7 +1583,7 @@
                 titleEl.textContent = "Mem\u00f3ria de C\u00e1lculo - " + (row.code || "") + (row.item ? " (Item " + row.item + ")" : "");
             }
             if (bodyEl) {
-                bodyEl.innerHTML = renderMemoryModalHtml(row);
+                bodyEl.innerHTML = renderMemoryModalHtml(row, lastSimData && lastSimData.xray);
                 bodyEl.scrollTop = 0;
             }
             if (modal) {
@@ -1624,7 +1788,7 @@
 
         function copyCurrentMemory() {
             if (!lastMemoryRow) { return; }
-            var md = buildMemoryMarkdown(lastMemoryRow, lastSimData && lastSimData.context);
+            var md = buildMemoryMarkdown(lastMemoryRow, lastSimData && lastSimData.context, lastSimData && lastSimData.xray);
             if (globalScope.navigator && globalScope.navigator.clipboard && typeof globalScope.navigator.clipboard.writeText === "function") {
                 globalScope.navigator.clipboard.writeText(md);
             }
@@ -1831,7 +1995,7 @@
                 matrixEl.innerHTML = renderItemMatrixHtml(lastSimData.items, activeItemFilter);
             }
             if (resEl) {
-                resEl.innerHTML = renderSimulationTableHtml(lastSimData.taxes, activeOriginFilter, activeItemFilter);
+                resEl.innerHTML = renderSimulationTableHtml(lastSimData.taxes, activeOriginFilter, activeItemFilter, lastSimData.xray);
             }
             if (selEl && selEl.value !== activeItemFilter) {
                 selEl.value = activeItemFilter;
@@ -1851,14 +2015,20 @@
             if (elN) { elN.textContent = String(sum.noMatch || 0); }
             if (elP) { elP.textContent = String(sum.partial || 0); }
 
+            var xrConf = extractXRayConflicts(xr);
             var xrBadge = doc.getElementById("taxstudio-tab-xray-count");
             if (xrBadge) {
-                xrBadge.textContent = String(sum.totalRules || 0);
-                xrBadge.className = (sum.totalRules || 0) > 0 ? "badge bg-info ms-1" : "badge bg-secondary ms-1";
+                xrBadge.textContent = xrConf.critical > 0 ? (String(sum.totalRules || 0) + " !") : String(sum.totalRules || 0);
+                xrBadge.className = xrConf.critical > 0 ? "badge bg-danger ms-1" : (xrConf.warning > 0 ? "badge bg-warning text-dark ms-1" : ((sum.totalRules || 0) > 0 ? "badge bg-info ms-1" : "badge bg-secondary ms-1"));
+                if (xrConf.total > 0) {
+                    xrBadge.setAttribute("title", xrConf.critical + " colisao(oes) critica(s) TIT 2601 | " + xrConf.warning + " sobreposicao(oes) F2B");
+                } else {
+                    xrBadge.removeAttribute("title");
+                }
             }
             var resEl = doc.getElementById("tax-xray-results");
             if (resEl) {
-                resEl.innerHTML = renderXRayTableHtml(xr.rows, activeXRayStatus, activeXRayItem, activeXRayQuery);
+                resEl.innerHTML = renderXRayConflictsHtml(xr) + renderXRayTableHtml(xr.rows, activeXRayStatus, activeXRayItem, activeXRayQuery);
             }
             var selEl = doc.getElementById("tax-xray-item-filter");
             if (selEl && selEl.value !== activeXRayItem) {
@@ -3015,6 +3185,16 @@
             });
         }
 
+        var xrayResContainer = doc.getElementById("tax-xray-results");
+        if (xrayResContainer) {
+            xrayResContainer.addEventListener("click", function (ev) {
+                var cBtn = ev.target && ev.target.closest ? ev.target.closest("[data-xray-conflict-item]") : null;
+                if (cBtn) {
+                    client.openXRayForItem(cBtn.getAttribute("data-xray-conflict-item"));
+                }
+            });
+        }
+
         var xrayFilterBtns = doc.querySelectorAll(".taxstudio-filter-btn[data-xray-filter]");
         xrayFilterBtns.forEach(function (xb) {
             xb.addEventListener("click", function () {
@@ -3146,6 +3326,9 @@
         renderTablesHtml: renderTablesHtml,
         renderItemMatrixHtml: renderItemMatrixHtml,
         renderSimulationTableHtml: renderSimulationTableHtml,
+        extractXRayConflicts: extractXRayConflicts,
+        findTaxConflicts: findTaxConflicts,
+        renderXRayConflictsHtml: renderXRayConflictsHtml,
         renderXRayTableHtml: renderXRayTableHtml,
         computeScenarioDiff: computeScenarioDiff,
         renderCompareTableHtml: renderCompareTableHtml,

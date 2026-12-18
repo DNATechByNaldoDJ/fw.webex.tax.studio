@@ -820,3 +820,75 @@ test("[HEALTH][GETFUNCARRAY] Diagnostico do Motor Fiscal exibe fonte, data e hor
     assert.ok(html.includes("OPCIONAL"), "Funcao opcional ausente deve exibir rotulo OPCIONAL");
     assert.ok(!html.includes("<script>"), "Metadados de fonte devem ser escapados contra XSS");
 });
+
+test("[AUDITOR][TIT-2601] Detector de colisoes F2B (F2E_IDTRIB / CLC_IMP) sinaliza risco 2601 no Raio-X, Calculos, Memoria, Relatorio e ZIP", () => {
+    const audSrc = fs.readFileSync(path.join(rootDir, "src/fw.webex.tax.studio/engine/fw.webex.tax.studio.auditor.tlpp"), "utf8");
+    assert.equal(/method\s+\w+\s*\([^)]*\bas\s+\w+[^)]*\)\s+class\s+/i.test(audSrc), false, "Implementacao de method TL++ em auditor.tlpp nao deve repetir as <tipo>");
+    assert.ok(audSrc.includes("method LoadF2ETribMap() class WebExTaxMatchAuditor"), "auditor.tlpp deve implementar LoadF2ETribMap()");
+    assert.ok(audSrc.includes("method DetectConflicts(aRows) class WebExTaxMatchAuditor"), "auditor.tlpp deve implementar DetectConflicts(aRows)");
+    assert.ok(audSrc.includes('"F2E_IDTRIB"') && audSrc.includes('"CONFLICT_TIT_2601"') && audSrc.includes('"CONFLICT_OVERLAP_F2B"'), "auditor.tlpp deve resolver F2E_IDTRIB e classificar CONFLICT_TIT_2601 / CONFLICT_OVERLAP_F2B");
+
+    const mockXRay = {
+        summary: { totalRules: 3, matched: 2, noMatch: 0, partial: 1, conflicts: 1, criticalConflicts: 1, warningConflicts: 0 },
+        rows: [
+            { status: "MATCH", fired: true, item: "01", productCode: "FIS011", ruleCode: "000101", ruleDesc: "IBS Geral", tribCode: "IBS", idTrib: "000060", gates: {} },
+            { status: "MATCH", fired: true, item: "01", productCode: "FIS011", ruleCode: "000102", ruleDesc: "IBS Excecao", tribCode: "IBS", idTrib: "000060", gates: {} }
+        ],
+        conflicts: {
+            total: 1,
+            critical: 1,
+            warning: 0,
+            items: [
+                {
+                    severity: "CRITICAL",
+                    code: "CONFLICT_TIT_2601",
+                    title: "Colisao de regras F2B no mesmo tributo (Risco 2601 / CLCT10_UNQ no TIT)",
+                    item: "01",
+                    productCode: "FIS011",
+                    idTrib: "000060",
+                    tribCode: "IBS",
+                    count: 2,
+                    rules: ["000101", "000102"],
+                    message: "Item 01 (FIS011) disparou 2 regras F2B (000101, 000102) para o mesmo F2E_IDTRIB/CLC_IMP (000060)."
+                }
+            ]
+        }
+    };
+
+    const conf = taxStudio.extractXRayConflicts(mockXRay);
+    assert.equal(conf.total, 1);
+    assert.equal(conf.critical, 1);
+
+    const bannerHtml = taxStudio.renderXRayConflictsHtml(mockXRay);
+    assert.ok(bannerHtml.includes("taxstudio-conflict-critical") && bannerHtml.includes("000060") && bannerHtml.includes("000101, 000102") && bannerHtml.includes('data-xray-conflict-item="01"'), "Banner do Raio-X deve exibir alerta critico TIT 2601 com botao Filtrar Item");
+
+    const taxRow = {
+        origin: "CONFIGURATOR",
+        item: "01",
+        productCode: "FIS011",
+        code: "000101",
+        description: "IBS Geral",
+        base: 1000,
+        rate: 10,
+        value: 100,
+        memory: { keys: { regraF2B: "000101", tributo: "000060" }, steps: [], diagnostics: [] }
+    };
+    const matchedConfs = taxStudio.findTaxConflicts(taxRow, mockXRay);
+    assert.equal(matchedConfs.length, 1, "findTaxConflicts deve vincular conflito ao tributo do item");
+
+    const calcHtml = taxStudio.renderSimulationTableHtml([taxRow], "ALL", "ALL", mockXRay);
+    assert.ok(calcHtml.includes("Colisao TIT 2601") && calcHtml.includes("taxstudio-conflict-badge-crit"), "Tabela de Calculos deve exibir badge Colisao TIT 2601");
+
+    const memHtml = taxStudio.renderMemoryModalHtml(taxRow, mockXRay);
+    assert.ok(memHtml.includes("Alerta de Colisao F2B / TIT") && memHtml.includes("000060"), "Modal de Memoria deve exibir alerta de colisao F2B/TIT");
+
+    const memMd = taxStudio.buildMemoryMarkdown(taxRow, { branch: "01", routine: "MATXFIS" }, mockXRay);
+    assert.ok(memMd.includes("Alerta de Colisao F2B / Risco TIT (2601 / CLCT10_UNQ)") && memMd.includes("CONFLICT_TIT_2601"), "Markdown de evidencia deve incluir bloco de colisao F2B/TIT");
+
+    const simPayload = { context: { branch: "01", operationType: "S" }, summary: { totalTaxes: 100, totalMerchandise: 1000 }, items: [], taxes: [taxRow], xray: mockXRay };
+    const repCfg = taxStudio.buildSimulationReportConfig(simPayload);
+    assert.ok(repCfg.sections.some((s) => s.title.includes("Colisoes F2B / Risco TIT")), "Relatorio Consolidado deve incluir secao de Colisoes F2B / Risco TIT");
+
+    const zipFiles = taxStudio.buildEvidencePackageFiles(simPayload);
+    assert.ok(zipFiles["conflitos_f2b_tit.csv"] && zipFiles["conflitos_f2b_tit.csv"].includes("CONFLICT_TIT_2601"), "Pacote .ZIP deve incluir conflitos_f2b_tit.csv");
+});

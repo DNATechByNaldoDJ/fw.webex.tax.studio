@@ -2,7 +2,7 @@
 
 > **Fonte única de verdade** para o planejamento evolutivo do `fw.webex.tax.studio`.
 >
-> **Última conciliação:** `2026-12-18` (`v0.4.3` pronta para publicação · Dependência mínima: `FWWebEx >= fw.webex-v2026.12.17-22.1.1.8.1` · `28/28` testes Node.js aprovados).
+> **Última conciliação:** `2026-12-18` (`v0.4.4` pronta para publicação · Dependência mínima: `FWWebEx >= fw.webex-v2026.12.18-22.1.1.8.4` · `29/29` testes Node.js aprovados).
 
 ---
 
@@ -45,4 +45,19 @@
 - [ ] **Comparativo Multi-Filial (`SM0`):** selecionar 2+ filiais na árvore `SM0` e executar o mesmo cenário em sequência, exibindo matriz comparativa de carga efetiva, regras `F2B` disparadas e diferenças entre UFs
 - [x] **Drill-Down Auditoria F2B → Simulação (`v0.4.0`):** ao clicar em qualquer regra na aba **4. Auditoria F2B (Filial)**, preencher automaticamente a aba **1. Por Regra F2B** e simular em 1 clique
 - [x] **Visão de Transição Tributária (Legado × IBS/CBS/IS) (`v0.4.0`):** painel comparativo segregando tributos legados (ICMS/IPI/PIS/COFINS) dos novos tributos da Reforma cadastrados no Configurador (`FISA170`), com análise de impacto na carga efetiva
+- [x] **Diagnóstico do Motor Fiscal com Datas do RPO (`v0.4.3`):** exibição de fonte (`.PRX`/`.PRW`), data (`DD/MM/YYYY`) e hora de compilação via `GetFuncArray` (incluindo `FISA170` opcional) e modal de memória expansível/arrastável
+- [x] **Detector de Colisões F2B / Risco TIT (`2601` / `CLCT10_UNQ`) (`v0.4.4`):** resolução `F2B_TRIB -> F2E_IDTRIB` (`CLC_IMP`) via `F2E`, classificação `CONFLICT_TIT_2601` / `CONFLICT_OVERLAP_F2B`, banner interativo no Raio-X F2B, badge em Cálculos, evidência pronta na Memória/Relatório e `conflitos_f2b_tit.csv` no Pacote `.ZIP`
 - [ ] **Documentação Visual & Regressão de Payloads:** guia completo de instalação, compilação e uso com prints/GIFs reais e bateria adicional de testes de regressão de payloads fiscais
+
+---
+
+## Fase 7 — Próxima Etapa (`v0.5.0` — `FormulaLab & Rule Studio`: Laboratório de Fórmulas `CIN` & Criador de Regras `F2B`)
+- [ ] **Etapa 1 — `FormulaLab` (Editor Profissional de Fórmulas `CIN` & Simulador Sandbox Read-Only):**
+  - Editor de fórmulas com autocomplete dos operandos reais da tabela **`CIN`**, destaque de sintaxe, validação instantânea (parênteses, operando inexistente, divisão por zero, referência circular) e clonagem de fórmulas existentes (`F27`/`F28`) como ponto de partida
+  - Motor avaliador (AST) 100% Read-Only alimentado pelos valores reais do `MATXFIS` já calculados na simulação (mercadoria, frete, seguro, desconto, ICMS, IPI, `IT_TRIBGEN`), exibindo árvore passo a passo, Base, Alíquota e Valor em tempo real antes de encostar no `FISA170`
+- [ ] **Etapa 2 — `Rule Studio` (Criador Unificado de Regras `F2B` com Pré-Auditoria):**
+  - Wizard unificado em tela única para montar rascunhos de regra `F2B` (`F2E_TRIB`/`F2E_IDTRIB`, vigência, perfis `F21`–`F24` via F3 ou rascunho, fórmulas `F27`/`F28` via `FormulaLab`)
+  - Simulação de impacto **Antes × Depois** na carga efetiva (EC 132/2023) e checagem automática contra o **Detector de Colisões (`CONFLICT_TIT_2601` / `CONFLICT_OVERLAP_F2B`)** frente às regras ativas na filial
+- [ ] **Etapa 3 — Exportação Portável (`SQLite` / `JSON`) & Implantação Controlada via MVC:**
+  - Exportação de biblioteca de fórmulas e regras rascunho em **JSON** e **SQLite** (`.db` / `.sql`) para versionamento, compartilhamento entre ambientes ou `APPEND` em bases de teste
+  - Rotina/pacote de importação oficial no Protheus via **`FWLoadModel`** (`FISA161`/`FISA162`/`FISA170`) preservando UUIDs (`*_ID`), integridade referencial e validações nativas do Configurador (com modo opcional de validação transacional `Begin Transaction` / `DisarmTransaction` restrito a HML)
