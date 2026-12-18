@@ -141,7 +141,7 @@ method BuildConfiguratorMemory(nItem, cRuleCode, nBase, nRate, nVal, jItemCtx) c
     jCascade["summary"]    := iif(lCascade, "Base difere em " + self:FmtNum(nDiffBase, 2) + " em relacao a Mercadoria + Acrescimos - Desconto (possivel efeito cascata / base dupla).", "Base alinhada diretamente a mercadoria/operacao sem acrescimo em cascata.")
 
     aAdd(aDiag, "Origem: Configurador de Tributos (FISA170 / F2B) | Tipo Doc: " + cDocType + iif(!Empty(cCFOP), " | CFOP: " + cCFOP, "") + ".")
-    aAdd(aDiag, "Item " + StrZero(nItem, 2) + " | Produto: " + cProd + iif(!Empty(cProdDesc), " - " + cProdDesc, "") + iif(!Empty(cNcm), " | NCM: " + cNcm, "") + iif(!Empty(cTES), " | TES: " + cTES, ""))
+    aAdd(aDiag, "Item " + StrZero(nItem, iif(nItem > 99, 4, 2)) + " | Produto: " + cProd + iif(!Empty(cProdDesc), " - " + cProdDesc, "") + iif(!Empty(cNcm), " | NCM: " + cNcm, "") + iif(!Empty(cTES), " | TES: " + cTES, ""))
     if (!Empty(cPerfOd) .or. !Empty(cPerfPa) .or. !Empty(cPerfPr) .or. !Empty(cPerfOp))
         aAdd(aDiag, "Perfis F2B que deram match: Origem/Dest (F20)=" + iif(Empty(cPerfOd), "-", cPerfOd) + " | Participante (F21)=" + iif(Empty(cPerfPa), "-", cPerfPa) + " | Produto (F22)=" + iif(Empty(cPerfPr), "-", cPerfPr) + " | Operacao (F23)=" + iif(Empty(cPerfOp), "-", cPerfOp) + ".")
     endif
@@ -155,14 +155,14 @@ method BuildConfiguratorMemory(nItem, cRuleCode, nBase, nRate, nVal, jItemCtx) c
         aAdd(aDiag, "Aviso: Valor calculado com Base zerada (possivel regra de pauta/valor fixo ou formula customizada na CIN).")
     endif
 
-    self:AddStep(@aSteps, 1, "Valor da Mercadoria (Item " + StrZero(nItem, 2) + ")", "IT_VALMERC", "R$ " + self:FmtNum(nMerch, 2))
+    self:AddStep(@aSteps, 1, "Valor da Mercadoria (Item " + StrZero(nItem, iif(nItem > 99, 4, 2)) + ")", "IT_VALMERC", "R$ " + self:FmtNum(nMerch, 2))
     self:AddStep(@aSteps, 2, "(+) Frete / (+) Seguro / (-) Desconto", "IT_FRETE / IT_SEGURO / IT_DESCONTO", "R$ " + self:FmtNum(nFreight + nIns - nDisc, 2))
     self:AddStep(@aSteps, 3, "Base de Calculo Aplicada", iif(Empty(cBaseCode), "TG_IT_BASE", "F27: " + cBaseCode + " / TG_IT_BASE"), "R$ " + self:FmtNum(nBase, 2))
     self:AddStep(@aSteps, 4, "Aliquota Aplicada", iif(Empty(cRateCode), "TG_IT_ALIQUOTA", "F28: " + cRateCode + " / TG_IT_ALIQUOTA"), self:FmtNum(nRate, 4) + "%")
     self:AddStep(@aSteps, 5, "Valor Final do Tributo", "TG_IT_VALOR", "R$ " + self:FmtNum(nVal, 2))
 
     jKeys := JsonObject():New()
-    jKeys["item"]          := StrZero(nItem, 2)
+    jKeys["item"]          := StrZero(nItem, iif(nItem > 99, 4, 2))
     jKeys["produto"]       := cProd
     jKeys["ncm"]           := cNcm
     jKeys["tes"]           := cTES
@@ -287,7 +287,7 @@ method BuildLegacyMemory(nItem, cTaxCode, cTES, nBase, nRate, nVal, jItemCtx) cl
     jCascade["summary"]    := iif(lCascade, "Base difere em " + self:FmtNum(nDiffBase, 2) + " em relacao a Mercadoria + Acrescimos - Desconto.", "Base alinhada a mercadoria/operacao.")
 
     aAdd(aDiag, "Origem: Motor Classico MATXFIS dirigido pela TES " + iif(Empty(cTES), "(nao informada)", AllTrim(cTES)) + iif(!Empty(cCFOP), " | CFOP aplicado: " + cCFOP, "") + " | Tipo Doc: " + cDocType + ".")
-    aAdd(aDiag, "Item " + StrZero(nItem, 2) + " | Produto: " + cProd + iif(!Empty(cProdDesc), " - " + cProdDesc, "") + iif(!Empty(cNcm), " | NCM: " + cNcm, ""))
+    aAdd(aDiag, "Item " + StrZero(nItem, iif(nItem > 99, 4, 2)) + " | Produto: " + cProd + iif(!Empty(cProdDesc), " - " + cProdDesc, "") + iif(!Empty(cNcm), " | NCM: " + cNcm, ""))
     if (!Empty(cTES))
         aAdd(aDiag, "Flags da SF4: F4_ICM=" + iif(Empty(cF4Icm), "-", cF4Icm) + " | F4_IPI=" + iif(Empty(cF4Ipi), "-", cF4Ipi) + " | F4_ISS=" + iif(Empty(cF4Iss), "-", cF4Iss) + " | F4_PISCOF=" + iif(Empty(cF4Pis), "-", cF4Pis) + iif(!Empty(cSitTrib), " | CST=" + cSitTrib, "") + ".")
     endif
@@ -296,14 +296,14 @@ method BuildLegacyMemory(nItem, cTaxCode, cTES, nBase, nRate, nVal, jItemCtx) cl
     endif
     aAdd(aDiag, "Dica de auditoria: se este item deveria tributar via Configurador (F2B), verifique o enquadramento do produto/NCM no Perfil de Produtos (F22) e do CFOP/TES no Perfil de Operacao (F23).")
 
-    self:AddStep(@aSteps, 1, "Valor da Mercadoria (Item " + StrZero(nItem, 2) + ")", "IT_VALMERC", "R$ " + self:FmtNum(nMerch, 2))
+    self:AddStep(@aSteps, 1, "Valor da Mercadoria (Item " + StrZero(nItem, iif(nItem > 99, 4, 2)) + ")", "IT_VALMERC", "R$ " + self:FmtNum(nMerch, 2))
     self:AddStep(@aSteps, 2, "(+) Frete / (+) Seguro / (-) Desconto", "IT_FRETE / IT_SEGURO / IT_DESCONTO", "R$ " + self:FmtNum(nFreight + nIns - nDisc, 2))
     self:AddStep(@aSteps, 3, "Base de Calculo (" + cTaxCode + ")", "MATXFIS / TES " + AllTrim(cTES) + iif(!Empty(cCFOP), " / CFOP " + cCFOP, ""), "R$ " + self:FmtNum(nBase, 2))
     self:AddStep(@aSteps, 4, "Aliquota Aplicada", "MATXFIS / SF4", self:FmtNum(nRate, 4) + "%")
     self:AddStep(@aSteps, 5, "Valor Final (" + cTaxCode + ")", "MaFisRet", "R$ " + self:FmtNum(nVal, 2))
 
     jKeys := JsonObject():New()
-    jKeys["item"]       := StrZero(nItem, 2)
+    jKeys["item"]       := StrZero(nItem, iif(nItem > 99, 4, 2))
     jKeys["produto"]    := cProd
     jKeys["ncm"]        := cNcm
     jKeys["tesSF4"]     := AllTrim(cTES)

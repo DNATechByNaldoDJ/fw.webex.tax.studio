@@ -128,7 +128,7 @@ method NextItemCode() class WebExTaxStudioModel
     for nI := 1 to Len(::aItemsBuf)
         nMax := Max(nMax, Val(::aItemsBuf[nI][1]))
     next nI
-return(StrZero(nMax + 1, 2))
+return(StrZero(nMax + 1, iif(nMax + 1 > 99, 4, 2)))
 
 method ValidateParticipant(cCode, cOpType, cDocType) class WebExTaxStudioModel
     local aArea      as array
@@ -363,7 +363,7 @@ method ApplyRuleScenario(cRuleCode, cProdMode, cCustomProd, cOpType, cDocType) c
         for nI := 1 to Len(aItems)
             jIt := aItems[nI]
             aAdd(::aItemsBuf, { ;
-                StrZero(nI, 2), ;
+                StrZero(nI, iif(nI > 99, 4, 2)), ;
                 jIt["productCode"], ;
                 jIt["productDesc"], ;
                 jIt["tes"], ;
@@ -457,7 +457,7 @@ method ApplyBatchProducts(cProdList, cTES, cCFOP, nQty, nPrice) class WebExTaxSt
                 nAdded += 1
                 nPrc := iif(nPrice > 0, nPrice, iif(SB1->B1_PRV1 > 0, SB1->B1_PRV1, 1000.00))
                 aAdd(::aItemsBuf, { ;
-                    StrZero(nAdded, 2), ;
+                    StrZero(nAdded, iif(nAdded > 99, 4, 2)), ;
                     AllTrim(SB1->B1_COD), ;
                     AllTrim(SB1->B1_DESC), ;
                     cEffTES, ;
@@ -590,7 +590,7 @@ method SyncItemsFromPayload(aItems) class WebExTaxStudioModel
             nPr := Max(0, ::ParseNum(iif(jIt:HasProperty("unitPrice"), jIt["unitPrice"], 0), 0))
             nTo := iif(jIt:HasProperty("total") .and. ::ParseNum(jIt["total"], 0) > 0, ::ParseNum(jIt["total"], 0), Round(nQt * nPr, 2))
             aAdd(::aItemsBuf, { ;
-                StrZero(nI, 2), ;
+                StrZero(nI, iif(nI > 99, 4, 2)), ;
                 AllTrim(cValToChar(iif(jIt:HasProperty("productCode"), jIt["productCode"], ""))), ;
                 AllTrim(cValToChar(iif(jIt:HasProperty("productDesc"), jIt["productDesc"], ""))), ;
                 AllTrim(cValToChar(iif(jIt:HasProperty("tes"), jIt["tes"], ""))), ;

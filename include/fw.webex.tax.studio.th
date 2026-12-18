@@ -10,7 +10,7 @@
 
 #define FWWEBEX_TAX_STUDIO_APP_ID        "fw.webex.tax.studio"
 #define FWWEBEX_TAX_STUDIO_APP_TITLE     "WebExTaxStudio - Emulador e Raio-X Tributario"
-#define FWWEBEX_TAX_STUDIO_VERSION       "0.4.1"
+#define FWWEBEX_TAX_STUDIO_VERSION       "0.4.2"
 #define FWWEBEX_TAX_STUDIO_MIN_FWWEBEX   "22.1.1.8.1"
 
 // Canal de eventos TWebChannel (maiusculo: contrato do WebExCustomDispatcher)

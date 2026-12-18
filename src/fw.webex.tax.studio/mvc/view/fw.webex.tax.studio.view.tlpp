@@ -846,6 +846,14 @@ method BuildPlaygroundPanel() class WebExTaxStudioView
                                     .:SetAttr("value", "20")
                                     .:SetContent("20 itens")
                                 END WEBEXOBJECT
+                                WITH WEBEXOBJECT CLASS WebExControl ARGS "option"
+                                    .:SetAttr("value", "50")
+                                    .:SetContent("50 itens")
+                                END WEBEXOBJECT
+                                WITH WEBEXOBJECT CLASS WebExControl ARGS "option"
+                                    .:SetAttr("value", "100")
+                                    .:SetContent("100 itens")
+                                END WEBEXOBJECT
                             END WEBEXOBJECT
                         END WEBEXOBJECT
                         WITH WEBEXOBJECT CLASS WebExDiv
@@ -1059,10 +1067,6 @@ method BuildPlaygroundPanel() class WebExTaxStudioView
                                 .:SetFixedID("tax-dyn-sb1-limit")
                                 .:AddClass("form-select form-select-sm taxstudio-input")
                                 WITH WEBEXOBJECT CLASS WebExControl ARGS "option"
-                                    .:SetAttr("value", "5")
-                                    .:SetContent("5 itens")
-                                END WEBEXOBJECT
-                                WITH WEBEXOBJECT CLASS WebExControl ARGS "option"
                                     .:SetAttr("value", "10")
                                     .:SetAttr("selected", "selected")
                                     .:SetContent("10 itens")
@@ -1074,6 +1078,18 @@ method BuildPlaygroundPanel() class WebExTaxStudioView
                                 WITH WEBEXOBJECT CLASS WebExControl ARGS "option"
                                     .:SetAttr("value", "50")
                                     .:SetContent("50 itens")
+                                END WEBEXOBJECT
+                                WITH WEBEXOBJECT CLASS WebExControl ARGS "option"
+                                    .:SetAttr("value", "100")
+                                    .:SetContent("100 itens")
+                                END WEBEXOBJECT
+                                WITH WEBEXOBJECT CLASS WebExControl ARGS "option"
+                                    .:SetAttr("value", "250")
+                                    .:SetContent("250 itens")
+                                END WEBEXOBJECT
+                                WITH WEBEXOBJECT CLASS WebExControl ARGS "option"
+                                    .:SetAttr("value", "500")
+                                    .:SetContent("500 itens")
                                 END WEBEXOBJECT
                             END WEBEXOBJECT
                         END WEBEXOBJECT
@@ -1230,7 +1246,11 @@ method BuildPlaygroundPanel() class WebExTaxStudioView
                                 END WEBEXOBJECT
                                 WITH WEBEXOBJECT CLASS WebExControl ARGS "option"
                                     .:SetAttr("value", "200")
-                                    .:SetContent("Todas (at&eacute; 200)")
+                                    .:SetContent("200 regras")
+                                END WEBEXOBJECT
+                                WITH WEBEXOBJECT CLASS WebExControl ARGS "option"
+                                    .:SetAttr("value", "500")
+                                    .:SetContent("Todas (at&eacute; 500)")
                                 END WEBEXOBJECT
                             END WEBEXOBJECT
                         END WEBEXOBJECT

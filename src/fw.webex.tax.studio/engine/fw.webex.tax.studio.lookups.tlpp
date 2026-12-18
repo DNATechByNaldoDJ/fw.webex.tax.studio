@@ -231,7 +231,7 @@ static method QueryRows(cSql, aFields) class WebExTaxStudioLookups
 
     try
         TCSQLToArr(cSql, @aRaw)
-        nMax := Min(Len(aRaw), 500)
+        nMax := Min(Len(aRaw), 2000)
         for nI := 1 to nMax
             jRow := JSONObject():New()
             for nCol := 1 to Len(aFields)

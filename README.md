@@ -2,7 +2,7 @@
 
 > **Emulador, Raio-X e Laboratório Visual para o Configurador de Tributos do TOTVS Protheus**, construído como aplicativo standalone sobre o framework **[FWWebEx](https://github.com/DNATechByNaldoDJ/fw.webex)**.
 
-![Status](https://img.shields.io/badge/status-v0.4.1%20%2F%20Fases%200--6-blue)
+![Status](https://img.shields.io/badge/status-v0.4.2%20%2F%20Fases%200--6-blue)
 ![Platform](https://img.shields.io/badge/platform-TOTVS%20Protheus%20(TLPP%20%2F%20AdvPL)-blue)
 ![Dependency](https://img.shields.io/badge/dependency-FWWebEx%20%3E%3D%2022.1.1.8.1-informational)
 ![License](https://img.shields.io/badge/license-MIT-green)

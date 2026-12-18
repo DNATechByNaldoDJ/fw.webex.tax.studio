@@ -124,7 +124,7 @@ method ListRulesCatalog() class WebExTaxScenarioBuilder
             F2B->(dbSetOrder(1))
             cFil := xFilial("F2B")
             F2B->(dbSeek(cFil))
-            while (F2B->(!Eof()) .and. F2B->F2B_FILIAL == cFil .and. nCount < 200)
+            while (F2B->(!Eof()) .and. F2B->F2B_FILIAL == cFil .and. nCount < 500)
                 cAltera := AllTrim(self:SafeStr(self:SafeField("F2B", "F2B_ALTERA")))
                 cCode   := Upper(AllTrim(self:SafeStr(self:SafeField("F2B", "F2B_REGRA"))))
                 if (cAltera != "1" .and. !Empty(cCode) .and. !jSeen:HasProperty(cCode))
@@ -211,7 +211,7 @@ method BuildFromRule(cRuleCode, cProdMode, cCustomProd, cOpType, cDocType, nMaxI
     cMode  := Upper(AllTrim(cProdMode))
     cOp    := Upper(AllTrim(cOpType))
     cDoc   := Upper(AllTrim(cDocType))
-    nLimit := Min(20, Max(1, Int(nMaxItems)))
+    nLimit := Min(100, Max(1, Int(nMaxItems)))
 
     if (ValType(jOptions) != "J")
         jOptions := JsonObject():New()
@@ -343,7 +343,7 @@ method BuildFromRule(cRuleCode, cProdMode, cCustomProd, cOpType, cDocType, nMaxI
             jProd := aProds[nI]
             SB1->(dbSeek(xFilial("SB1") + PadR(jProd["code"], TamSX3("B1_COD")[1])))
             jItem := JsonObject():New()
-            jItem["item"]        := StrZero(nI, 2)
+            jItem["item"]        := StrZero(nI, iif(nI > 99, 4, 2))
             jItem["productCode"] := jProd["code"]
             jItem["productDesc"] := jProd["desc"]
             jItem["tes"]         := self:ResolveItemTES("", "", cOp == "E", cTES)
@@ -494,7 +494,7 @@ method BuildBatchFromSB1(jParams) class WebExTaxScenarioBuilder
     cProdRaw   := AllTrim(self:SafeStr(jParams["productCodes"]))
     cBatchTES  := Upper(AllTrim(self:SafeStr(jParams["tes"])))
     cBatchCFOP := Upper(AllTrim(self:SafeStr(jParams["cfop"])))
-    nLimit     := Min(50, Max(1, Int(self:SafeNum(jParams["limit"], 10))))
+    nLimit     := Min(500, Max(1, Int(self:SafeNum(jParams["limit"], 10))))
     nDefPrice  := Max(0.01, self:SafeNum(jParams["defaultPrice"], 1000.00))
     cDefTES    := iif(!Empty(cBatchTES), cBatchTES, self:FindDefaultTES(lEntrada))
 
@@ -540,7 +540,7 @@ method BuildBatchFromSB1(jParams) class WebExTaxScenarioBuilder
                     nQty := Max(0.01, self:SafeNum(jTok["qty"], 1))
                     nPrc := iif(self:SafeNum(jTok["price"], 0) > 0, self:SafeNum(jTok["price"], 0), iif(SB1->B1_PRV1 > 0, SB1->B1_PRV1, nDefPrice))
                     jItem := JsonObject():New()
-                    jItem["item"]        := StrZero(Len(aItems) + 1, 2)
+                    jItem["item"]        := StrZero(Len(aItems) + 1, iif(Len(aItems) + 1 > 99, 4, 2))
                     jItem["productCode"] := AllTrim(SB1->B1_COD)
                     jItem["productDesc"] := AllTrim(SB1->B1_DESC)
                     jItem["ncm"]         := AllTrim(self:SafeStr(self:SafeField("SB1", "B1_POSIPI")))
@@ -561,7 +561,7 @@ method BuildBatchFromSB1(jParams) class WebExTaxScenarioBuilder
             lUseFilter := (!Empty(cRuleCode) .and. Len(jLinked:GetNames()) > 0)
             nScan := 0
             SB1->(dbSeek(xFilial("SB1")))
-            while (SB1->(!Eof()) .and. SB1->B1_FILIAL == xFilial("SB1") .and. Len(aItems) < nLimit .and. nScan < 2000)
+            while (SB1->(!Eof()) .and. SB1->B1_FILIAL == xFilial("SB1") .and. Len(aItems) < nLimit .and. nScan < 20000)
                 nScan += 1
                 if (SB1->(FieldPos("B1_MSBLQL")) > 0 .and. AllTrim(SB1->B1_MSBLQL) == "1")
                     SB1->(dbSkip())
@@ -590,7 +590,7 @@ method BuildBatchFromSB1(jParams) class WebExTaxScenarioBuilder
 
                 nPrc := iif(SB1->B1_PRV1 > 0, SB1->B1_PRV1, nDefPrice)
                 jItem := JsonObject():New()
-                jItem["item"]        := StrZero(Len(aItems) + 1, 2)
+                jItem["item"]        := StrZero(Len(aItems) + 1, iif(Len(aItems) + 1 > 99, 4, 2))
                 jItem["productCode"] := AllTrim(SB1->B1_COD)
                 jItem["productDesc"] := AllTrim(SB1->B1_DESC)
                 jItem["ncm"]         := AllTrim(self:SafeStr(self:SafeField("SB1", "B1_POSIPI")))
@@ -722,9 +722,9 @@ method BuildBatchFromInvoice(jParams) class WebExTaxScenarioBuilder
             SD1->(dbSeek(xFilial("SD1") + SF1->F1_DOC + SF1->F1_SERIE + SF1->F1_FORNECE + SF1->F1_LOJA))
             while (SD1->(!Eof()) .and. SD1->D1_FILIAL == xFilial("SD1") .and. ;
                    SD1->D1_DOC == SF1->F1_DOC .and. SD1->D1_SERIE == SF1->F1_SERIE .and. ;
-                   SD1->D1_FORNECE == SF1->F1_FORNECE .and. SD1->D1_LOJA == SF1->F1_LOJA .and. Len(aItems) < 50)
+                   SD1->D1_FORNECE == SF1->F1_FORNECE .and. SD1->D1_LOJA == SF1->F1_LOJA .and. Len(aItems) < 990)
                 jItem := JsonObject():New()
-                jItem["item"]        := StrZero(Len(aItems) + 1, 2)
+                jItem["item"]        := StrZero(Len(aItems) + 1, iif(Len(aItems) + 1 > 99, 4, 2))
                 jItem["productCode"] := AllTrim(SD1->D1_COD)
                 jItem["productDesc"] := AllTrim(Posicione("SB1", 1, xFilial("SB1") + SD1->D1_COD, "B1_DESC"))
                 jItem["tes"]         := AllTrim(SD1->D1_TES)
@@ -762,9 +762,9 @@ method BuildBatchFromInvoice(jParams) class WebExTaxScenarioBuilder
             SD2->(dbSeek(xFilial("SD2") + SF2->F2_DOC + SF2->F2_SERIE + SF2->F2_CLIENTE + SF2->F2_LOJA))
             while (SD2->(!Eof()) .and. SD2->D2_FILIAL == xFilial("SD2") .and. ;
                    SD2->D2_DOC == SF2->F2_DOC .and. SD2->D2_SERIE == SF2->F2_SERIE .and. ;
-                   SD2->D2_CLIENTE == SF2->F2_CLIENTE .and. SD2->D2_LOJA == SF2->F2_LOJA .and. Len(aItems) < 50)
+                   SD2->D2_CLIENTE == SF2->F2_CLIENTE .and. SD2->D2_LOJA == SF2->F2_LOJA .and. Len(aItems) < 990)
                 jItem := JsonObject():New()
-                jItem["item"]        := StrZero(Len(aItems) + 1, 2)
+                jItem["item"]        := StrZero(Len(aItems) + 1, iif(Len(aItems) + 1 > 99, 4, 2))
                 jItem["productCode"] := AllTrim(SD2->D2_COD)
                 jItem["productDesc"] := AllTrim(Posicione("SB1", 1, xFilial("SB1") + SD2->D2_COD, "B1_DESC"))
                 jItem["tes"]         := AllTrim(SD2->D2_TES)
@@ -887,7 +887,7 @@ method BuildRulesAuditBatch(jParams) class WebExTaxScenarioBuilder
     if (!(cDocType $ "N|D|B"))
         cDocType := "N"
     endif
-    nLimit   := Min(200, Max(1, Int(self:SafeNum(jParams["limit"], 20))))
+    nLimit   := Min(500, Max(1, Int(self:SafeNum(jParams["limit"], 20))))
     nTested  := 0
     nTrig    := 0
     nNotTrig := 0

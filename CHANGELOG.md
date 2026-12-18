@@ -4,6 +4,21 @@ Todas as alterações relevantes neste projeto serão documentadas neste arquivo
 
 O formato segue a recomendação de [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/).
 
+## [0.4.2] - 2026-12-17
+
+### Alterado
+- **Revisão geral de limites operacionais (escala de produção ERP/NF-e)**:
+  - **Lote SB1 / CSV (`tax-dyn-sb1-limit` + `BuildFromSB1Batch`)**: opções ampliadas para `10` / `25` / `50` / `100` / `250` / `500` itens (padrão `10`) e varredura `SB1` elevada de `2.000` para `20.000` registros.
+  - **Por Regra F2B (`tax-dyn-rule-limit` + `BuildFromRule`)**: opções ampliadas para `4` / `6` / `10` / `20` / `50` / `100` itens (padrão `6`).
+  - **Clonar NF Real SD1/SD2 (`CloneRealInvoice`)**: teto elevado de `50` para `990` itens (limite oficial do layout NF-e da SEFAZ), evitando truncar o total de notas reais.
+  - **Auditoria & Catálogo F2B (`tax-dyn-audit-limit`, `scenario.tlpp`, `auditor.tlpp`)**: escala ampliada para `10` / `20` / `50` / `100` / `200` / `Todas (até 500)` com leitura sincronizada de até `500` regras ativas.
+  - **Consultas F3 (`lookups.tlpp`)**: teto de retorno elevado de `500` para `2.000` registros.
+  - **Timeouts adaptativos (`fw.webex.tax.studio.js`)**: `resolveTimeoutMs()` ajustado até `600s` (alinhado a `WebExFormView:SetSubmitTimeout`) com escala proporcional para `sb1`, `simulate` e `audit_rules`.
+
+### Corrigido
+- **Numeração de itens acima de 99 (`StrZero` overflow)**:
+  - Substituído `StrZero(n, 2)` por `StrZero(n, iif(n > 99, 4, 2))` em `scenario.tlpp`, `dryrun.tlpp`, `formula.tlpp` e `model.tlpp`, preservando `"01"`..`"99"` e evitando `"**"` em lotes ou NFs clonadas com `100`..`990` itens.
+
 ## [0.4.1] - 2026-12-17
 
 ### Adicionado

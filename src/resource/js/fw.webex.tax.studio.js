@@ -1221,16 +1221,17 @@
             if (bMode === "audit_rules") {
                 var rLim = Number(prm.limit || 20);
                 var dtTag = prm.docType === "D" ? " | Devolucao" : (prm.docType === "B" ? " | Beneficiamento" : "");
-                var limTxt = rLim >= 200 ? "todas ate 200 regras" : ("ate " + rLim + " regras");
+                var limTxt = rLim >= 500 ? "todas ate 500 regras" : ("ate " + rLim + " regras");
                 return {
                     title: "Auditando regras F2B da filial...",
                     subtitle: "Executando bateria Read-Only (" + limTxt + dtTag + ") no MATXFIS / FISA170"
                 };
             }
             if (bMode === "sb1") {
+                var sLim = Number(prm.limit || 10);
                 return {
                     title: "Montando lote de produtos (SB1 / CSV)...",
-                    subtitle: "Selecionando produtos, TES e participante no Protheus"
+                    subtitle: "Selecionando ate " + sLim + " item(ns), TES e participante no Protheus"
                 };
             }
             if (bMode === "invoice") {
@@ -1270,14 +1271,18 @@
             var bMode = String(prm.mode || "").toLowerCase();
             if (bMode === "audit_rules") {
                 var ruleLim = Math.max(1, Number(prm.limit || 15));
-                return Math.min(300000, 120000 + (ruleLim * 6000));
+                return Math.min(600000, 120000 + (ruleLim * 6000));
             }
-            return 90000;
+            if (bMode === "sb1") {
+                var sb1Lim = Math.max(1, Number(prm.limit || 10));
+                return Math.min(600000, 90000 + (sb1Lim * 600));
+            }
+            return 120000;
         }
         if (act === ACT_SIMULATE || act === "compare") {
             var itemCount = Array.isArray(prm.items) ? prm.items.length : 1;
             var extraItems = Math.max(0, itemCount - 1);
-            return Math.min(300000, 90000 + (extraItems * 15000));
+            return Math.min(600000, 90000 + (extraItems * 15000));
         }
         return 30000;
     }

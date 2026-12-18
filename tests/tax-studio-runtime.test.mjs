@@ -489,7 +489,7 @@ test("[TIMEOUT][PERF] Timeout adaptativo por acao/volume, resposta tardia, COUNT
     assert.equal(taxStudio.resolveTimeoutMs("health", {}), 30000, "health deve ter timeout de 30s");
     assert.equal(taxStudio.resolveTimeoutMs("simulate", { items: [{}] }), 90000, "simulate com 1 item deve ter timeout base de 90s");
     assert.equal(taxStudio.resolveTimeoutMs("simulate", { items: new Array(10).fill({}) }), 225000, "simulate com 10 itens deve escalar para 225s");
-    assert.equal(taxStudio.resolveTimeoutMs("simulate", { items: new Array(30).fill({}) }), 300000, "simulate deve respeitar teto de 300s");
+    assert.equal(taxStudio.resolveTimeoutMs("simulate", { items: new Array(50).fill({}) }), 600000, "simulate deve respeitar teto de 600s para lotes/NFs grandes");
 
     let listener = null;
     let lastReqId = null;
@@ -546,7 +546,8 @@ test("[BATCH][DBSTUDIO] Gerador em lote profissional (SB1/CSV, Clone NF SD1/SD2,
     assert.ok(modSrc.includes("SyncItemsFromPayload") && appSrc.includes("SyncGridFromPayload"), "Model e App devem sincronizar grade apos seed/batch");
     assert.ok(viewSrc.includes("taxstudio-dyn-pane-sb1") && viewSrc.includes("taxstudio-dyn-pane-invoice") && viewSrc.includes("taxstudio-dyn-pane-audit"), "View deve exibir as 4 sub-abas do Gerador Dinamico");
 
-    assert.equal(taxStudio.resolveTimeoutMs("batch", { mode: "sb1" }), 90000, "Lote SB1 deve ter timeout de 90s");
+    assert.equal(taxStudio.resolveTimeoutMs("batch", { mode: "sb1", limit: 10 }), 96000, "Lote SB1 (10 itens) deve escalar timeout adaptativo");
+    assert.equal(taxStudio.resolveTimeoutMs("batch", { mode: "sb1", limit: 500 }), 390000, "Lote SB1 (500 itens) deve escalar timeout adaptativo");
     assert.equal(taxStudio.resolveTimeoutMs("batch", { mode: "audit_rules", limit: 20 }), 240000, "Auditoria F2B (20 regras) deve escalar timeout para 240s");
 
     const auditData = {
@@ -781,8 +782,19 @@ test("[V0.4.1][UX][LOADING][BRAND] Overlay FWWebEx.Loading (padrao DBStudio) em 
     assert.ok(viewSrc.includes('"fw.webex.modal.css"') && viewSrc.includes("cModalJS"), "View deve injetar fw.webex.modal.css e fw.webex.modal.js para drag/expand dos modais F3");
     assert.ok(cssSrc.includes(".fwwebex-lkp-modal .modal-content") && jsSrc.includes("data-fwwebex-modal-expand"), "Modais F3 devem suportar drag, resize e expand no padrao FWWebEx.Modal");
     const scnSrc = fs.readFileSync(path.join(rootDir, "src/fw.webex.tax.studio/engine/fw.webex.tax.studio.scenario.tlpp"), "utf8");
-    assert.ok(viewSrc.includes('SetFixedID("tax-dyn-audit-doctype")') && viewSrc.includes('SetAttr("value", "200")'), "Auditoria F2B deve oferecer Tipo Doc (N/D/B) e limite ate 200 regras");
-    assert.ok(scnSrc.includes("Min(200, Max(1") && scnSrc.includes("self:BuildFromRule(cRule, \"LINKED\", \"\", cOp, cDocType, 1)"), "BuildRulesAuditBatch deve respeitar docType e teto de 200 regras");
-    const mAuditAll = taxStudio.resolveLoadingMeta("batch", { mode: "audit_rules", limit: 200, docType: "D" });
-    assert.ok(mAuditAll.subtitle.includes("200") && mAuditAll.subtitle.includes("Devolucao"), "Loading da auditoria deve refletir limite 200 e Devolucao");
+    assert.ok(viewSrc.includes('SetFixedID("tax-dyn-audit-doctype")') && viewSrc.includes('SetAttr("value", "500")'), "Auditoria F2B deve oferecer Tipo Doc (N/D/B) e limite ate 500 regras");
+    assert.ok(scnSrc.includes("Min(500, Max(1") && scnSrc.includes("self:BuildFromRule(cRule, \"LINKED\", \"\", cOp, cDocType, 1)"), "BuildRulesAuditBatch deve respeitar docType e teto de 500 regras");
+    const mAuditAll = taxStudio.resolveLoadingMeta("batch", { mode: "audit_rules", limit: 500, docType: "D" });
+    assert.ok(mAuditAll.subtitle.includes("500") && mAuditAll.subtitle.includes("Devolucao"), "Loading da auditoria deve refletir limite 500 e Devolucao");
+
+    // Escalas coerentes de todos os limites (Por Regra F2B, Lote SB1, Clonar NF, Auditoria F2B, Lookups F3) e StrZero >= 100
+    assert.ok(viewSrc.includes('SetFixedID("tax-dyn-rule-limit")') && scnSrc.includes("Min(100, Max(1, Int(nMaxItems)))"), "Por Regra F2B deve suportar ate 100 itens");
+    assert.ok(viewSrc.includes('SetFixedID("tax-dyn-sb1-limit")') && scnSrc.includes("Min(500, Max(1, Int(self:SafeNum(jParams[\"limit\"], 10))))") && scnSrc.includes("nScan < 20000"), "Lote SB1/CSV deve suportar ate 500 itens e scan ate 20000");
+    assert.ok(scnSrc.includes("Len(aItems) < 990)"), "CloneRealInvoice deve suportar ate 990 itens (limite NF-e SEFAZ)");
+    const audSrc = fs.readFileSync(path.join(rootDir, "src/fw.webex.tax.studio/engine/fw.webex.tax.studio.auditor.tlpp"), "utf8");
+    const lkpSrc = fs.readFileSync(path.join(rootDir, "src/fw.webex.tax.studio/engine/fw.webex.tax.studio.lookups.tlpp"), "utf8");
+    const mdlSrc = fs.readFileSync(path.join(rootDir, "src/fw.webex.tax.studio/mvc/model/fw.webex.tax.studio.model.tlpp"), "utf8");
+    assert.ok(audSrc.includes("nCount < 500"), "Raio-X F2B deve ler ate 500 regras ativas");
+    assert.ok(lkpSrc.includes("Min(Len(aRaw), 2000)"), "Lookups F3 devem retornar ate 2000 registros");
+    assert.ok(!scnSrc.includes("StrZero(Len(aItems) + 1, 2)") && !mdlSrc.includes("StrZero(nMax + 1, 2)"), "Numeracao de itens nao deve truncar em 2 digitos acima de 99 itens");
 });

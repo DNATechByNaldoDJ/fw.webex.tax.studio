@@ -287,7 +287,7 @@ method Simulate(jParams) class WebExTaxDryRunEngine
 
         for nI := 1 to Len(aItemsReq)
             jItemReq   := aItemsReq[nI]
-            cItemStr   := StrZero(nI, 2)
+            cItemStr   := StrZero(nI, iif(nI > 99, 4, 2))
             cProdCode  := AllTrim(self:SafeStr(jItemReq["productCode"]))
             cTES       := AllTrim(self:SafeStr(jItemReq["tes"]))
             cCFOP      := Upper(AllTrim(self:SafeStr(jItemReq["cfop"])))

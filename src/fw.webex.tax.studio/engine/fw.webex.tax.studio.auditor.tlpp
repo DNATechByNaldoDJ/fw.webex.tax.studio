@@ -246,7 +246,7 @@ method LoadF2BRules() class WebExTaxMatchAuditor
             F2B->(dbSetOrder(1))
             cFil := xFilial("F2B")
             F2B->(dbSeek(cFil))
-            while (F2B->(!Eof()) .and. F2B->F2B_FILIAL == cFil .and. nCount < 200)
+            while (F2B->(!Eof()) .and. F2B->F2B_FILIAL == cFil .and. nCount < 500)
                 cStat := AllTrim(self:SafeStr(self:SafeField("F2B", "F2B_STATUS")))
                 cAlt  := AllTrim(self:SafeStr(self:SafeField("F2B", "F2B_ALTERA")))
                 if (cAlt == "1")
