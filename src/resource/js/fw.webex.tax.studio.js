@@ -104,8 +104,21 @@
         }
         return '<ul class="taxstudio-list">' + items.map(function (fn) {
             var cls = fn.available ? "taxstudio-pill-ok" : "taxstudio-pill-miss";
-            var label = fn.available ? "OK" : "AUSENTE";
-            return '<li><span><code>' + safe.escHtml(fn.name) + '</code></span><span class="' + cls + '">' + label + '</span></li>';
+            var label = fn.available ? "OK" : (fn.optional ? "OPCIONAL" : "AUSENTE");
+            var src = String(fn.source || "").trim();
+            var dt = String(fn.date || "").trim();
+            var tm = String(fn.time || "").trim();
+            var metaParts = [];
+            if (src) {
+                metaParts.push(src);
+            }
+            if (dt) {
+                metaParts.push(dt + (tm ? " " + tm : ""));
+            }
+            var metaHtml = metaParts.length
+                ? '<span class="taxstudio-fn-meta" title="' + safe.escHtml(metaParts.join(" - ")) + '">' + safe.escHtml(metaParts.join(" | ")) + '</span>'
+                : "";
+            return '<li><span class="taxstudio-fn-info"><code>' + safe.escHtml(fn.name) + '</code>' + metaHtml + '</span><span class="' + cls + '">' + label + '</span></li>';
         }).join("") + '</ul>';
     }
 
@@ -1383,6 +1396,17 @@
             updateMsgBadge();
         }
 
+        var memDragPos = { dx: 0, dy: 0 };
+
+        function syncMemoryExpandButton(isFull) {
+            var expBtn = doc && doc.getElementById ? doc.getElementById("taxstudio-btn-expand-memory") : null;
+            if (!expBtn) { return; }
+            expBtn.setAttribute("aria-pressed", isFull ? "true" : "false");
+            expBtn.setAttribute("title", isFull ? "Restaurar" : "Expandir");
+            expBtn.setAttribute("aria-label", isFull ? "Restaurar" : "Expandir");
+            expBtn.innerHTML = isFull ? "&#x2750;" : "&#x26F6;";
+        }
+
         function openMemoryModal(idx) {
             if (!doc || !lastSimData || !Array.isArray(lastSimData.taxes)) { return; }
             var row = lastSimData.taxes[Number(idx)];
@@ -1396,30 +1420,48 @@
             }
             if (bodyEl) {
                 bodyEl.innerHTML = renderMemoryModalHtml(row);
+                bodyEl.scrollTop = 0;
             }
             if (modal) {
                 modal.classList.remove("d-none");
                 var fw = globalScope.FWWebEx || {};
                 var dialogEl = modal.querySelector ? modal.querySelector(".taxstudio-modal-dialog") : null;
                 var headerEl = doc.getElementById("taxstudio-memory-header");
-                if (dialogEl && headerEl && !dialogEl.__taxDragBound && fw.Modal && typeof fw.Modal.bindDrag === "function") {
-                    fw.Modal.bindDrag(headerEl, dialogEl);
+                if (dialogEl && headerEl && !dialogEl.__taxDragBound) {
+                    if (fw.Modal && typeof fw.Modal.bindDrag === "function") {
+                        fw.Modal.bindDrag(headerEl, dialogEl, {
+                            isMaximized: function () { return dialogEl.classList && dialogEl.classList.contains("modal-fullscreen"); },
+                            getPos: function () { return memDragPos; },
+                            setPos: function (dx, dy) { memDragPos = { dx: dx, dy: dy }; }
+                        });
+                    }
+                    if (typeof headerEl.addEventListener === "function") {
+                        headerEl.addEventListener("dblclick", function (ev) {
+                            if (ev && ev.target && ev.target.closest && ev.target.closest("button")) { return; }
+                            toggleMemoryExpand();
+                        });
+                    }
                     dialogEl.__taxDragBound = true;
                 }
             }
         }
 
         function toggleMemoryExpand() {
-            if (!doc) { return; }
+            if (!doc) { return false; }
             var modal = doc.getElementById("taxstudio-memory-modal");
             var dialogEl = modal && modal.querySelector ? modal.querySelector(".taxstudio-modal-dialog") : null;
-            if (!dialogEl) { return; }
-            var fw = globalScope.FWWebEx || {};
-            if (fw.Modal && typeof fw.Modal.toggleExpand === "function") {
-                fw.Modal.toggleExpand(dialogEl);
-            } else {
-                dialogEl.classList.toggle("modal-fullscreen");
+            if (!dialogEl || !dialogEl.classList) { return false; }
+            var isFull = dialogEl.classList.toggle("modal-fullscreen");
+            if (isFull) {
+                memDragPos = { dx: 0, dy: 0 };
+                if (dialogEl.style) {
+                    dialogEl.style.transform = "";
+                    dialogEl.style.width = "";
+                    dialogEl.style.height = "";
+                }
             }
+            syncMemoryExpandButton(isFull);
+            return isFull;
         }
 
         function buildActiveDiffContext() {
@@ -1566,6 +1608,17 @@
             var modal = doc.getElementById("taxstudio-memory-modal");
             if (modal) {
                 modal.classList.add("d-none");
+                var dialogEl = modal.querySelector ? modal.querySelector(".taxstudio-modal-dialog") : null;
+                if (dialogEl) {
+                    if (dialogEl.classList) { dialogEl.classList.remove("modal-fullscreen"); }
+                    if (dialogEl.style) {
+                        dialogEl.style.transform = "";
+                        dialogEl.style.width = "";
+                        dialogEl.style.height = "";
+                    }
+                }
+                memDragPos = { dx: 0, dy: 0 };
+                syncMemoryExpandButton(false);
             }
         }
 

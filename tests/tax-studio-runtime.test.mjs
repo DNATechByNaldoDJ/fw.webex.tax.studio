@@ -323,7 +323,7 @@ test("[GUARDRAIL][FWWEBEX-FIRST] Zero W0004 (oSeeder), FreeObj(@oError), ReloadA
 
     const js = fs.readFileSync(path.join(rootDir, "src/resource/js/fw.webex.tax.studio.js"), "utf8");
     assert.ok(js.includes("fw.Modal.bindDrag"), "JS deve integrar FWWebEx.Modal.bindDrag");
-    assert.ok(js.includes("fw.Modal.toggleExpand"), "JS deve integrar FWWebEx.Modal.toggleExpand");
+    assert.ok(js.includes("toggleMemoryExpand") && js.includes("syncMemoryExpandButton"), "JS deve alternar expansao do modal de Memoria com syncMemoryExpandButton");
     assert.ok(js.includes("fw.Report.openQuickReport"), "JS deve integrar FWWebEx.Report.openQuickReport");
     assert.ok(js.includes("fwwebex:tab-change"), "JS deve disparar evento fwwebex:tab-change");
 });
@@ -797,4 +797,26 @@ test("[V0.4.1][UX][LOADING][BRAND] Overlay FWWebEx.Loading (padrao DBStudio) em 
     assert.ok(audSrc.includes("nCount < 500"), "Raio-X F2B deve ler ate 500 regras ativas");
     assert.ok(lkpSrc.includes("Min(Len(aRaw), 2000)"), "Lookups F3 devem retornar ate 2000 registros");
     assert.ok(!scnSrc.includes("StrZero(Len(aItems) + 1, 2)") && !mdlSrc.includes("StrZero(nMax + 1, 2)"), "Numeracao de itens nao deve truncar em 2 digitos acima de 99 itens");
+
+    // Modal de Memoria de Calculo: toggleMemoryExpand deve alternar modal-fullscreen diretamente (sem delegar para fw.Modal.toggleExpand(.modal-dialog))
+    assert.ok(jsSrc.includes('var isFull = dialogEl.classList.toggle("modal-fullscreen")') && !jsSrc.includes("fw.Modal.toggleExpand(dialogEl)"), "toggleMemoryExpand deve alternar modal-fullscreen diretamente no .taxstudio-modal-dialog");
+    assert.ok(cssSrc.includes("#taxstudio-memory-body") && cssSrc.includes("overflow-y: auto") && cssSrc.includes("resize: none !important"), "Modal de Memoria deve manter header/footer fixos e scroll apenas no body");
+});
+
+test("[HEALTH][GETFUNCARRAY] Diagnostico do Motor Fiscal exibe fonte, data e hora de compilacao via GetFuncArray", () => {
+    const healthSrc = fs.readFileSync(path.join(rootDir, "src/fw.webex.tax.studio/engine/fw.webex.tax.studio.health.tlpp"), "utf8");
+        assert.equal(/method\s+\w+\s*\([^)]*\bas\s+\w+[^)]*\)\s+class\s+/i.test(healthSrc), false, "Implementacao de method TL++ nao deve repetir tipo de parametro (as <tipo>) ja definido na classe");
+    assert.ok(healthSrc.includes("GetFuncArray(cFunc, @aType, @aFile, @aLine, @aDate, @aTime)"), "health.tlpp deve consultar GetFuncArray para metadados dos fontes");
+    assert.ok(healthSrc.includes('jItem["source"]') && healthSrc.includes('jItem["date"]') && healthSrc.includes('jItem["time"]'), "health.tlpp deve retornar source, date e time em fiscalFunctions");
+    assert.ok(healthSrc.includes('"FISA170"') && healthSrc.includes('jItem["optional"]'), "health.tlpp deve incluir FISA170 como opcional sem degradar status");
+
+    const html = taxStudio.renderFunctionsHtml([
+        { name: "MaFisIni", available: true, source: "MATXFIS.PRX", date: "12/11/2026", time: "14:22:10" },
+        { name: "FISA170", available: false, optional: true, source: "", date: "", time: "" },
+        { name: "MaFisAlt", available: true, source: "MATX<script>.PRX", date: "01/12/2026", time: "" }
+    ]);
+    assert.ok(html.includes("MATXFIS.PRX | 12/11/2026 14:22:10"), "renderFunctionsHtml deve exibir fonte, data e hora");
+    assert.ok(html.includes("taxstudio-fn-meta"), "renderFunctionsHtml deve aplicar classe taxstudio-fn-meta");
+    assert.ok(html.includes("OPCIONAL"), "Funcao opcional ausente deve exibir rotulo OPCIONAL");
+    assert.ok(!html.includes("<script>"), "Metadados de fonte devem ser escapados contra XSS");
 });

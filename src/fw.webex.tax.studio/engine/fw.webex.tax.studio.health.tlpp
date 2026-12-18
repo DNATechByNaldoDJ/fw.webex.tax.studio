@@ -10,6 +10,7 @@ class WebExTaxStudioHealth
 
     private method CheckTables() as array
     private method CheckFunctions() as array
+    private method GetFunctionMeta(cFunc as character) as json
 
 endclass
 
@@ -29,6 +30,7 @@ method Check() class WebExTaxStudioHealth
     local jResp      as json
     local lAllFuncOk as logical
     local lAllTabOk  as logical
+    local lOptional  as logical
     local nI         as numeric
 
     aFunctions := self:CheckFunctions()
@@ -48,7 +50,8 @@ method Check() class WebExTaxStudioHealth
     next nI
 
     for nI := 1 to Len(aFunctions)
-        if (!aFunctions[nI]["available"])
+        lOptional := (ValType(aFunctions[nI]["optional"]) == "L" .and. aFunctions[nI]["optional"])
+        if (!aFunctions[nI]["available"] .and. !lOptional)
             lAllFuncOk := .F.
         endif
     next nI
@@ -121,27 +124,130 @@ return(aResult)
 
 method CheckFunctions() class WebExTaxStudioHealth
 
-    local aNames  as array
-    local aResult as array
-    local cFunc   as character
-    local jItem   as json
-    local lAvail  as logical
-    local nI      as numeric
+    local aCatalog  as array
+    local aResult   as array
+    local cFunc     as character
+    local jItem     as json
+    local jMeta     as json
+    local lAvail    as logical
+    local lOptional as logical
+    local nI        as numeric
 
-    aResult := {}
-    aNames  := { "MaFisIni", "MaFisAdd", "MaFisAlt", "MaFisRet", "MaFisEnd", "MaFisRelImp", "MaFisFound", "MaFisSave", "MaFisRestore", "SaveInter", "RestInter" }
+    aResult  := {}
+    aCatalog := { ;
+        {"MaFisIni",     .F.}, ;
+        {"MaFisAdd",     .F.}, ;
+        {"MaFisAlt",     .F.}, ;
+        {"MaFisRet",     .F.}, ;
+        {"MaFisEnd",     .F.}, ;
+        {"MaFisRelImp",  .F.}, ;
+        {"MaFisFound",   .F.}, ;
+        {"MaFisSave",    .F.}, ;
+        {"MaFisRestore", .F.}, ;
+        {"SaveInter",    .F.}, ;
+        {"RestInter",    .F.}, ;
+        {"FISA170",      .T.} ;
+    }
 
-    for nI := 1 to Len(aNames)
-        cFunc  := aNames[nI]
-        lAvail := FindFunction(cFunc)
+    for nI := 1 to Len(aCatalog)
+        cFunc     := aCatalog[nI][1]
+        lOptional := aCatalog[nI][2]
+        lAvail    := FindFunction(cFunc)
 
         jItem := JsonObject():New()
         jItem["name"]      := cFunc
         jItem["available"] := lAvail
+        jItem["optional"]  := lOptional
+
+        if (lAvail)
+            jMeta := self:GetFunctionMeta(cFunc)
+            jItem["source"] := jMeta["source"]
+            jItem["date"]   := jMeta["date"]
+            jItem["time"]   := jMeta["time"]
+            FreeObj(@jMeta)
+        else
+            jItem["source"] := ""
+            jItem["date"]   := ""
+            jItem["time"]   := ""
+        endif
 
         aAdd(aResult, jItem)
     next nI
 
-    FWFreeArray(@aNames)
+    FWFreeArray(@aCatalog)
 
 return(aResult)
+
+method GetFunctionMeta(cFunc) class WebExTaxStudioHealth
+
+    local aDate      as array
+    local aFile      as array
+    local aFuncs     as array
+    local aLine      as array
+    local aTime      as array
+    local aType      as array
+    local cDate      as character
+    local cDtoS      as character
+    local cSource    as character
+    local cTime      as character
+    local cUpperFunc as character
+    local jMeta      as json
+    local nIdx       as numeric
+    local oError     as object
+
+    aDate      := {}
+    aFile      := {}
+    aFuncs     := {}
+    aLine      := {}
+    aTime      := {}
+    aType      := {}
+    cDate      := ""
+    cSource    := ""
+    cTime      := ""
+    cUpperFunc := Upper(AllTrim(cFunc))
+    jMeta      := JsonObject():New()
+
+    try
+        if (FindFunction("GetFuncArray"))
+            aFuncs := GetFuncArray(cFunc, @aType, @aFile, @aLine, @aDate, @aTime)
+            if (ValType(aFuncs) == "A" .and. Len(aFuncs) > 0)
+                nIdx := aScan(aFuncs, {|cItem| Upper(AllTrim(cValToChar(cItem))) == cUpperFunc })
+                if (nIdx == 0)
+                    nIdx := 1
+                endif
+                if (ValType(aFile) == "A" .and. Len(aFile) >= nIdx)
+                    cSource := Upper(AllTrim(cValToChar(aFile[nIdx])))
+                endif
+                if (ValType(aDate) == "A" .and. Len(aDate) >= nIdx)
+                    if (ValType(aDate[nIdx]) == "D" .and. !Empty(aDate[nIdx]))
+                        cDtoS := DToS(aDate[nIdx])
+                        if (Len(cDtoS) == 8)
+                            cDate := Right(cDtoS, 2) + "/" + SubStr(cDtoS, 5, 2) + "/" + Left(cDtoS, 4)
+                        else
+                            cDate := DToC(aDate[nIdx])
+                        endif
+                    elseif (ValType(aDate[nIdx]) == "C")
+                        cDate := AllTrim(aDate[nIdx])
+                    endif
+                endif
+                if (ValType(aTime) == "A" .and. Len(aTime) >= nIdx)
+                    cTime := Left(AllTrim(cValToChar(aTime[nIdx])), 8)
+                endif
+            endif
+        endif
+    catch oError
+        FreeObj(@oError)
+    endtry
+
+    FWFreeArray(@aDate)
+    FWFreeArray(@aFile)
+    FWFreeArray(@aFuncs)
+    FWFreeArray(@aLine)
+    FWFreeArray(@aTime)
+    FWFreeArray(@aType)
+
+    jMeta["source"] := cSource
+    jMeta["date"]   := cDate
+    jMeta["time"]   := cTime
+
+return(jMeta)

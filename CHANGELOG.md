@@ -4,6 +4,18 @@ Todas as alterações relevantes neste projeto serão documentadas neste arquivo
 
 O formato segue a recomendação de [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/).
 
+## [0.4.3] - 2026-12-18
+
+### Adicionado
+- **Diagnóstico do Motor Fiscal com data e fonte do RPO (`GetFuncArray`)**:
+  - `WebExTaxStudioHealth:GetFunctionMeta(cFunc)` consulta `GetFuncArray(cFunc, @aType, @aFile, @aLine, @aDate, @aTime)` com proteção `FindFunction("GetFuncArray")`, `try/catch` e `FWFreeArray(...)`, retornando `source` (`.PRX`/`.PRW`), `date` (`DD/MM/YYYY` via `DToS`, independente de `SET CENTURY`) e `time` (`HH:MM:SS`) para cada rotina fiscal.
+  - Inclusão de `FISA170` como verificação opcional (`optional := .T.`) no card **Motor Fiscal (MATXFIS)** sem degradar o status do ambiente caso ausente.
+  - Exibição compacta e responsiva no frontend (`renderFunctionsHtml()` + `.taxstudio-fn-meta` / `.taxstudio-fn-info`) e novo teste automatizado `[HEALTH][GETFUNCARRAY]` (`28/28` testes Node.js).
+
+### Corrigido
+- **Expansão, arraste e rolagem do Modal de Memória de Cálculo (`fw.webex.tax.studio.js` + `.css`)**:
+  - Corrigido `toggleMemoryExpand()` que delegava para `fw.Modal.toggleExpand(dialogEl)` (incompatível com estrutura direta `.taxstudio-modal-dialog`), passando a alternar `.fwwebex-modal-maximized` diretamente com `syncMemoryExpandButton()`, suporte a duplo clique na barra de título, arraste consciente de maximização (`isMaximized`, `getPos`, `setPos`), reset automático ao fechar e cabeçalho/rodapé fixos com rolagem dedicada em `#taxstudio-memory-body`.
+
 ## [0.4.2] - 2026-12-17
 
 ### Alterado
